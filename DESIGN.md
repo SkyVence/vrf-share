@@ -1,6 +1,8 @@
 # vrf-share — design
 
-Status: design, 2026-11-30. Spike done (§6); nothing else built yet.
+Status, 2026-11-30: CLI (`scan`, `report`, `export`, `upload`, `status`, `forget`, `privacy`), bundle
+format v1, server with public stats, CI and release workflows are built and tested on real
+replays (§7). Not built yet: the tray app, Windows code signing, a deployed server.
 
 vrf-share reads VALORANT replay files (`.vrf`) that a player has already downloaded and does two things:
 
@@ -100,8 +102,13 @@ POST   /v1/register          → { install_id, token }      (random; no personal
 POST   /v1/uploads           { fingerprint, sizes, versions } → 201 upload_id | 409 duplicate
 PUT    /v1/uploads/{id}      bundle (tar of Parquet + manifest), size-capped
 DELETE /v1/me                deletes every bundle from this install
-GET    /v1/health            minimum supported client and game build
+GET    /v1/health            format version and minimum client
+GET    /v1/stats             public: matches, rounds, kills, agent pick/win rates, maps, weapons, …
+GET    /                     public stats page
 ```
+
+Uploads from one install can be grouped on the server (that's how `forget` works). That links
+matches to the same uploader, but not to a person, and not to a pid inside the bundles.
 
 Server-side checks on every bundle:
 
@@ -109,8 +116,8 @@ Server-side checks on every bundle:
 - The data is physically possible: 10 players, speeds a player can actually reach, round times in
   range, positions inside the map's bounds.
 - Duplicates: the same file fingerprint gets 409. Copies of the same match from different players
-  are found offline by comparing contents (map, round ticks, deaths). A copy that disagrees with
-  another flags both.
+  are probably different files; they can be found offline by comparing contents (map, round
+  ticks, deaths). Not built yet.
 - Rate limits per token and per IP. No logs of IPs beyond what rate limiting needs.
 
 Storage stays outside every git repo, as the project's data rules require.
@@ -132,30 +139,39 @@ Storage stays outside every git repo, as the project's data rules require.
 
 ## 3. Bundle format v1
 
-`bundle.tar` = `manifest.json` + Parquet tables (zstd). Ticks are vrfkit's 128 Hz round ticks. Units
-are world units as vrfkit types them.
+`bundle.tar` = `manifest.json` + one zstd Parquet file per table (floats byte-split, integers
+delta-encoded: about 9–15 MB per match). Times are milliseconds since the replay started; `tick`
+is vrfkit's 128 Hz server tick. Units are world units (cm). Every table refers to players by `p`,
+the row index in `players`. The source of truth is `crates/bundle/src/lib.rs`.
 
 | Table | Columns |
 |---|---|
-| `manifest.json` | format version, map, mode, game build, vrfkit rev, client version, rounds, row counts, content hash, fingerprint |
-| `players` | pid, team, agent |
-| `rounds` | round, start tick, phase changes, winner team, end reason, attacking team |
-| `movement` | round, tick, pid, x, y, z, yaw, pitch, alive |
-| `kills` | round, tick, killer pid, victim pid, assister pids, weapon/ability, killer and victim position, headshot |
-| `damage` | round, tick, attacker pid, victim pid, amount, location hit (if typed) |
-| `casts` | round, tick, pid, ability slot, cast location |
-| `utility` | round, tick, object id, class name, owner pid, x, y, z |
-| `spike` | round, tick, event (pickup / drop / plant / defuse / explode), pid, x, y, z |
-| `economy` | round, pid, credits at buy end, loadout value, weapon, armor |
-| `health` | round, tick, pid, hp, armor (on change only) |
+| `manifest.json` | format version, client version, parser, game build, map, mode, rounds, duration |
+| `players` | pid (per-game pseudonym), team (red/blue), agent, rank tier |
+| `rounds` | round, start (buy phase), buy end, end, winner team, winner role, result, red's role |
+| `movement` | round, t_ms, tick, p, x, y, z, yaw, pitch, vx, vy, vz (unchanged samples dropped; sorted by round, p, time) |
+| `kills` | round, t_ms, killer, victim, weapon, killer and victim position, headshot, wallbang |
+| `damage` | round, t_ms, attacker, victim, damage, bone, weapon, killed, wallbang |
+| `casts` | id, round, t_ms, p, slot, cast position |
+| `cast_effects` | cast id, x, y, z (where the ability landed or took effect) |
+| `equips` | round, t_ms, p, item class (weapon, ability, spike) |
+| `economy` | round, p, credits at round start, credits at buy end |
+| `spike` | round, t_ms, event (planted / defused / exploded) |
+
+Notes:
+- Ability `slot` 3, 4, 5 match the C, Q and E abilities (checked against equipped ability
+  classes); 9 is probably the ultimate (unconfirmed).
+- `pitch` and `yaw` are degrees in 0–360 as the game sends them.
+- The replay doesn't say who planted or defused; the planter can be inferred from positions.
+- No `health` table: damage events carry the same information.
+- The file fingerprint is sent in the upload request, not stored in the bundle.
 
 Never included: account IDs (raw, or hashed with any stable key), profile names, match ID, party
 information, skins, sprays, charms, title cards, chat, timestamps, region or server. The replay
 **file name is the match ID** (and so is the header's friendly name), so neither ever goes into a
 bundle or a request. The header's `timestamp_ticks` is the recording date, so it's dropped as well.
-
-A column is only filled where vrfkit types it reliably. Missing or untyped values are null, never
-guessed. Movement stays at 128 Hz unless the size check (§5, step 1) says otherwise.
+`ProfileName` turned out to be the crosshair profile's name: free text, dropped. The checks
+reject any text column that isn't a plain game identifier.
 
 ## 4. Legal and privacy notes (not legal advice)
 
@@ -219,3 +235,19 @@ the maintainer's replays: two on build 13.06 (23 and 37 min) and one on 13.10 (3
 Still open: whether two players' replays of the same match are byte-identical (the server would then
 catch the second copy for free); the Demos folder on a real install; vrfkit support for builds after
 13.10.
+
+## 7. Build results (2026-11-30)
+
+On the three spike replays (Ascent and Abyss on 13.06, Sunset on 13.10):
+
+- `export` takes 2–2.5 s and about 300 MB of RAM per replay; bundles are 9.3, 15.2 and 13.3 MB.
+- Sunset: 19 rounds, 13–6, 150 kills (= 150 deaths), every kill has a killer and a victim
+  position, 970 casts with 1,134 landing points, credits per round match the buy phase.
+- The real-replay test (`crates/core/tests/real_replay.rs`) passes on all three. It checks 10
+  players, a winner per round, movement for every player in every round, and that no account
+  id or file name (match id) appears anywhere in the bundle bytes.
+- End to end against a local server: 3 uploads accepted, a second run skips them, a wrong client
+  key is refused, a junk body is rejected with a reason, `forget` removes every match and file,
+  and `/v1/stats` updates.
+- Falls into the void on Abyss produced positions far off the map and speeds above 5,000 u/s;
+  such samples are dropped in extraction, and the speed limit is 12,000 u/s.

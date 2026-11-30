@@ -1,0 +1,76 @@
+# Official builds. The upload endpoint and client key come from repository secrets and are
+# compiled into these binaries only (DESIGN.md §2.5). Builds from source can't upload.
+#
+# Secrets: VRF_SHARE_ENDPOINT (https://…), VRF_SHARE_CLIENT_KEY (same value as the server's).
+# Optional Windows signing: see docs/RELEASING.md.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, bin: vrf-share.exe }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, bin: vrf-share }
+          - { os: macos-latest, target: aarch64-apple-darwin, bin: vrf-share }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build (endpoint baked in)
+        env:
+          VRF_SHARE_ENDPOINT: ${{ secrets.VRF_SHARE_ENDPOINT }}
+          VRF_SHARE_CLIENT_KEY: ${{ secrets.VRF_SHARE_CLIENT_KEY }}
+        run: cargo build --release --locked -p vrf-share-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/
+          cp LICENSE NOTICE.md README.md dist/
+          cd dist && 7z a ../vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip . > /dev/null
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked -p vrf-share-server
+      - run: cp target/release/vrf-share-server vrf-share-server-${{ github.ref_name }}-x86_64-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: vrf-share-server-${{ github.ref_name }}-x86_64-linux
+
+  publish:
+    needs: [build, server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Checksums
+        run: sha256sum vrf-share* > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            vrf-share*
+            SHA256SUMS.txt
+          generate_release_notes: true

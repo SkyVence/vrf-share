@@ -1,0 +1,20 @@
+[Unit]
+Description=vrf-share upload API
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/vrf-share-server
+EnvironmentFile=/etc/vrf-share.env
+User=vrf-share
+StateDirectory=vrf-share
+Environment=VRF_SHARE_DATA_DIR=/var/lib/vrf-share
+Environment=VRF_SHARE_BIND=127.0.0.1:8080
+Environment=VRF_SHARE_TRUST_PROXY=1
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
