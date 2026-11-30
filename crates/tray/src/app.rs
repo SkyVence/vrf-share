@@ -43,9 +43,10 @@ pub fn run() -> Result<()> {
     let proxy = event_loop.create_proxy();
     {
         let proxy = proxy.clone();
-        MenuEvent::set_event_handler(Some(move |e| {
+        let handler: std::sync::Arc<dyn Fn(MenuEvent) + Send + Sync> = std::sync::Arc::new(move |e| {
             let _ = proxy.send_event(Ui::Menu(e));
-        }));
+        });
+        MenuEvent::set_event_handler(Some(handler));
     }
 
     let st = State::load();
