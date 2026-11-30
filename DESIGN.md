@@ -16,8 +16,9 @@ Not affiliated with or endorsed by Riot Games.
 
 ## 1. Principles
 
-- **Nothing identifying leaves the PC.** Upload bundles carry no account IDs, not even hashed ones,
-  and no names, match ID, skins, dates or free text. Players are numbered 0–9 within each match.
+- **Nothing identifying leaves the PC.** Upload bundles carry no account IDs, names, match ID,
+  skins, dates or free text. Each player gets a pseudonym that is the same throughout one game
+  but different in every bundle, so the same person can't be linked across replay files.
 - **Fields are listed, not filtered.** The uploader builds its tables from a fixed list of fields.
   Anything vrfkit adds later is left out until someone adds it to the list on purpose.
 - **What you see is what's sent.** `vrf-share export` writes the exact bundle to a folder so anyone
@@ -50,11 +51,15 @@ Build order: **CLI (core, report, export) → API (server, upload) → tray.**
    account ID and display name, rounds, movement, kills, casts, utility objects and economy. The
    report uses this view. It is never uploaded.
 4. **Anonymise:** build a `Bundle` from the match model, keeping only the fields listed in §3.
-   Account IDs become slots 0–9 (team, then a random order per bundle).
-5. **Fingerprint:** SHA-256 over facts that are the same in every copy of a match: map, game build,
-   number of rounds, each round's start tick, and the tick and rounded position of every death. Used
-   only to detect duplicate uploads. It can't be turned back into a match ID.
-   *To verify: do two players' replays of the same match decode to identical facts?*
+   Each account ID becomes `pid = HMAC-SHA256(salt, account_id)` truncated to 16 hex digits, where
+   `salt` is 32 random bytes drawn fresh for every bundle and never stored or sent. A player keeps
+   one pid within a game, so every table joins on it. The same player in two replays gets two
+   unrelated pids, and not even the uploader can link them afterwards.
+5. **Fingerprint:** SHA-256 of the replay file's bytes, so each file is uploaded only once. The
+   CLI keeps a local list of fingerprints it has uploaded, and the server answers 409 for a
+   fingerprint it already has (this covers reinstalls). Two players' copies of the same match are
+   probably different files and would both be uploaded; the server can flag those later by
+   comparing contents, without the client sending anything extra.
 
 ### 2.2 cli
 
@@ -103,8 +108,9 @@ Server-side checks on every bundle:
 - The schema matches §3 exactly. Any unknown table or column means reject.
 - The data is physically possible: 10 players, speeds a player can actually reach, round times in
   range, positions inside the map's bounds.
-- Duplicates (same fingerprint): keep the first copy and cross-check later copies against it. A
-  mismatch flags both copies.
+- Duplicates: the same file fingerprint gets 409. Copies of the same match from different players
+  are found offline by comparing contents (map, round ticks, deaths). A copy that disagrees with
+  another flags both.
 - Rate limits per token and per IP. No logs of IPs beyond what rate limiting needs.
 
 Storage stays outside every git repo, as the project's data rules require.
@@ -132,18 +138,18 @@ are world units as vrfkit types them.
 | Table | Columns |
 |---|---|
 | `manifest.json` | format version, map, mode, game build, vrfkit rev, client version, rounds, row counts, content hash, fingerprint |
-| `players` | slot, team, agent |
+| `players` | pid, team, agent |
 | `rounds` | round, start tick, phase changes, winner team, end reason, attacking team |
-| `movement` | round, tick, slot, x, y, z, yaw, pitch, alive |
-| `kills` | round, tick, killer slot, victim slot, assister slots, weapon/ability, killer and victim position, headshot |
-| `damage` | round, tick, attacker slot, victim slot, amount, location hit (if typed) |
-| `casts` | round, tick, slot, ability slot, cast location |
-| `utility` | round, tick, object id, class name, owner slot, x, y, z |
-| `spike` | round, tick, event (pickup / drop / plant / defuse / explode), slot, x, y, z |
-| `economy` | round, slot, credits at buy end, loadout value, weapon, armor |
-| `health` | round, tick, slot, hp, armor (on change only) |
+| `movement` | round, tick, pid, x, y, z, yaw, pitch, alive |
+| `kills` | round, tick, killer pid, victim pid, assister pids, weapon/ability, killer and victim position, headshot |
+| `damage` | round, tick, attacker pid, victim pid, amount, location hit (if typed) |
+| `casts` | round, tick, pid, ability slot, cast location |
+| `utility` | round, tick, object id, class name, owner pid, x, y, z |
+| `spike` | round, tick, event (pickup / drop / plant / defuse / explode), pid, x, y, z |
+| `economy` | round, pid, credits at buy end, loadout value, weapon, armor |
+| `health` | round, tick, pid, hp, armor (on change only) |
 
-Never included: account IDs (raw or hashed), profile names, match ID, party information, skins,
+Never included: account IDs (raw, or hashed with any stable key), profile names, match ID, party information, skins,
 sprays, charms, title cards, chat, timestamps, region or server.
 
 A column is only filled where vrfkit types it reliably. Missing or untyped values are null, never
@@ -152,8 +158,9 @@ guessed. Movement stays at 128 Hz unless the size check (§5, step 1) says other
 ## 4. Legal and privacy notes (not legal advice)
 
 - The uploader consents. The other nine players in the replay don't, which is why the bundle
-  carries no identifiers of any kind, rather than hashed IDs, which still count as personal data
-  under GDPR.
+  carries only per-game pseudonyms from a salt that is thrown away. A stable hash would still
+  count as personal data under GDPR; a pid that can't be linked to anything outside its own game
+  is much closer to anonymous.
 - Consent screen and privacy page: what is collected, why (model training), that nothing is ever
   published, and how to delete it (`forget`).
 - Check Riot's developer and community-tool policies before a public launch. Reading local
