@@ -193,11 +193,10 @@ fn pick_me(m: &core::Match, st: &mut State, me: Option<String>) -> Result<Option
             _ => bail!("{agent} was played on both teams: run without --me to pick from a list"),
         };
     }
-    if let Some(me) = &st.me {
-        if let Some(i) = m.players.iter().position(|p| &p.subject == me) {
+    if let Some(me) = &st.me
+        && let Some(i) = m.players.iter().position(|p| &p.subject == me) {
             return Ok(Some(i));
         }
-    }
     if !std::io::stdin().is_terminal() {
         return Ok(None);
     }

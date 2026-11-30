@@ -153,11 +153,10 @@ impl State {
         for s in &h.game_specific_data {
             let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else { continue };
             for pl in v.get("playerLoadouts").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let (Some(subj), Some(ch)) = (pl["subject"].as_str(), pl["characterId"].as_str()) {
-                    if let Some(name) = names::agent_by_uuid(ch) {
+                if let (Some(subj), Some(ch)) = (pl["subject"].as_str(), pl["characterId"].as_str())
+                    && let Some(name) = names::agent_by_uuid(ch) {
                         self.loadout_agents.insert(subj.to_string(), name.to_string());
                     }
-                }
             }
         }
     }
@@ -304,26 +303,24 @@ impl State {
             "WinningTeamRole" => r.winner_role = s(),
             "RoundResult" => r.result = s(),
             _ => {
-                if let Some((team, tl)) = leaf.strip_prefix("TeamResults[").and_then(|x| x.split_once("].")) {
-                    if let (Ok(j), Some(v)) = (team.parse::<usize>(), s()) {
+                if let Some((team, tl)) = leaf.strip_prefix("TeamResults[").and_then(|x| x.split_once("]."))
+                    && let (Ok(j), Some(v)) = (team.parse::<usize>(), s()) {
                         match tl {
                             "TeamName" => drop(r.team_names.insert(j, v)),
                             "TeamRole" => drop(r.team_roles.insert(j, v)),
                             _ => {}
                         }
                     }
-                }
             }
         }
     }
 
     fn records(&mut self, batch: &vrfkit::ReplayRecords<'_>) {
         for a in batch.actors {
-            if a.event == "open" {
-                if let Some(c) = &a.class_path {
+            if a.event == "open"
+                && let Some(c) = &a.class_path {
                     self.actor_class.insert(a.actor_net_guid, last_segment(c).to_string());
                 }
-            }
         }
         for f in batch.fields {
             self.field(f);
@@ -577,11 +574,9 @@ fn build(st: State, paths: &HashMap<u32, String>) -> Result<Match, ParseError> {
         for (&ps, &p) in &ps_index {
             let money_start = st
                 .start_money
-                .iter()
-                .filter(|(t, g, _)| *g == ps && *t >= r.start_ms.saturating_sub(2_000) && *t <= buy_end)
-                .last()
+                .iter().rfind(|(t, g, _)| *g == ps && *t >= r.start_ms.saturating_sub(2_000) && *t <= buy_end)
                 .map(|x| x.2);
-            let money_buy_end = st.money.iter().filter(|(t, g, _)| *g == ps && *t <= buy_end).last().map(|x| x.2);
+            let money_buy_end = st.money.iter().rfind(|(t, g, _)| *g == ps && *t <= buy_end).map(|x| x.2);
             economy.push(b::Economy { round: r.round, p, money_start, money_buy_end });
         }
     }

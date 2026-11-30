@@ -1,7 +1,25 @@
 [package]
 name = "vrf-share-server"
+description = "vrf-share upload API and public stats"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "vrf-share-server"
+path = "src/main.rs"
+
 [dependencies]
+vrf-share-bundle.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -103,11 +103,10 @@ pub fn summarize(b: &Bundle) -> MatchSummary {
         }
     }
     for d in &b.damage {
-        if let Some(p) = d.attacker.and_then(|i| s.players.get_mut(i as usize)) {
-            if b.players.get(d.victim as usize).map(|v| &v.team) != Some(&p.team) {
+        if let Some(p) = d.attacker.and_then(|i| s.players.get_mut(i as usize))
+            && b.players.get(d.victim as usize).map(|v| &v.team) != Some(&p.team) {
                 p.damage += d.damage;
             }
-        }
     }
     s
 }

@@ -133,7 +133,7 @@ pub fn find_replays(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vrf")))
         .map(|p| (p.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p))
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|a| std::cmp::Reverse(a.0));
     Ok(v.into_iter().map(|x| x.1).collect())
 }
 

@@ -121,11 +121,10 @@ pub fn weapon_name(raw: &str) -> String {
         return w.1.to_string();
     }
     let ab = s.strip_prefix("Ability_").unwrap_or(s);
-    if let Some((code, rest)) = ab.split_once('_') {
-        if let Some(agent) = agent_by_codename(code) {
+    if let Some((code, rest)) = ab.split_once('_')
+        && let Some(agent) = agent_by_codename(code) {
             return format!("{agent} {rest}");
         }
-    }
     if s.is_empty() { "Unknown".into() } else { s.to_string() }
 }
 

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vrf-share stats</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#16181d;--mute:#667085;--line:#e3e6eb;--bar:#2f7de1}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--fg:#e8eaef;--mute:#9aa3b2;--line:#272c36;--bar:#5aa2ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;margin:0}
+h2{font-size:17px;margin:0 0 12px}
+p.sub{color:var(--mute);margin:4px 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mute);font-size:13px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:500;font-size:13px}
+td:first-child,th:first-child{text-align:left}
+.bar{display:inline-block;height:8px;background:var(--bar);border-radius:4px;vertical-align:middle;margin-left:6px}
+.scroll{overflow-x:auto}
+footer{color:var(--mute);font-size:13px}
+a{color:var(--bar)}
+</style>
+</head>
+<body>
+<main>
+<h1>vrf-share</h1>
+<p class="sub">Aggregate statistics from anonymous VALORANT replay bundles shared by players. Raw data: <a href="/v1/stats">/v1/stats</a> (JSON).</p>
+<section class="card"><div class="grid" id="totals"></div></section>
+<section class="card"><h2>Agents</h2><div class="scroll"><table id="agents"></table></div></section>
+<div class="cols">
+  <section class="card"><h2>Maps</h2><table id="maps"></table></section>
+  <section class="card"><h2>Weapons</h2><table id="weapons"></table></section>
+</div>
+<div class="cols">
+  <section class="card"><h2>How rounds end</h2><table id="results"></table></section>
+  <section class="card"><h2>Rank tiers</h2><table id="ranks"></table></section>
+</div>
+<footer>Pick rate: share of matches with at least one player on that agent. Win rate counts decided matches only.
+No player, account or match can be identified from these numbers or from the shared bundles.</footer>
+</main>
+<script>
+const pct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
+const num = v => v == null ? '–' : Number(v).toLocaleString();
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const bar = (v, max) => `<span class="bar" style="width:${Math.round(60 * (v || 0) / (max || 1))}px"></span>`;
+function table(id, head, rows) {
+  document.getElementById(id).innerHTML = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' +
+    (rows.length ? rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') : `<tr><td colspan="${head.length}">No data yet.</td></tr>`);
+}
+fetch('/v1/stats').then(r => r.json()).then(s => {
+  const t = [
+    [num(s.matches), 'matches'], [num(s.rounds), 'rounds'], [num(s.hours_of_play), 'hours of play'],
+    [num(s.kills), 'kills'], [pct(s.headshot_kill_rate), 'headshot kills'], [pct(s.attacker_round_win_rate), 'rounds won by attackers'],
+    [num(s.ability_casts), 'abilities used'], [num(s.plants), 'spike plants'],
+  ];
+  document.getElementById('totals').innerHTML = t.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  const maxPick = Math.max(...s.agents.map(a => a.pick_rate || 0));
+  table('agents', ['Agent', 'Pick rate', 'Win rate', 'K/D', 'Kills / match', 'Damage / match'],
+    s.agents.map(a => [esc(a.agent), pct(a.pick_rate) + bar(a.pick_rate, maxPick), pct(a.win_rate), a.kd?.toFixed(2) ?? '–',
+      a.kills_per_match?.toFixed(1) ?? '–', Math.round(a.damage_per_match ?? 0)]));
+  table('maps', ['Map', 'Matches', 'Attacker rounds'], s.maps.map(m => [esc(m.map), num(m.matches), pct(m.attacker_round_win_rate)]));
+  const maxW = Math.max(...s.weapons.map(w => w.share || 0));
+  table('weapons', ['Weapon', 'Kills', 'Share'], s.weapons.slice(0, 15).map(w => [esc(w.weapon), num(w.kills), pct(w.share) + bar(w.share, maxW)]));
+  table('results', ['Result', 'Rounds'], s.round_results.map(r => [esc(r.result), num(r.rounds)]));
+  table('ranks', ['Tier', 'Players'], s.rank_tiers.map(r => [r.tier, num(r.players)]));
+}).catch(() => { document.getElementById('totals').textContent = 'Stats unavailable right now.'; });
+</script>
+</body>
+</html>
