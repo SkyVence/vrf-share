@@ -30,6 +30,7 @@ fn sample() -> Bundle {
             game_build: "release-13.10".into(),
             map: "Sunset".into(),
             mode: "Bomb".into(),
+            queue: "competitive".into(),
             rounds: 1,
             duration_ms: 100_000,
         },

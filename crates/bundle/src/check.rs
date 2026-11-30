@@ -33,7 +33,7 @@ pub fn check(b: &Bundle) -> Result<(), CheckError> {
     if n != 10 {
         return fail(format!("{n} players (only 5v5 modes are accepted)"));
     }
-    for s in [&m.game_build, &m.map, &m.mode, &m.parser, &m.client_version] {
+    for s in [&m.game_build, &m.map, &m.mode, &m.queue, &m.parser, &m.client_version] {
         if !ident_ok(s) {
             return fail(format!("manifest text not allowed: {s:?}"));
         }

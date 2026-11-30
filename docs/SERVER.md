@@ -17,6 +17,7 @@ vrf-share-server
 | `VRF_SHARE_BIND` | `127.0.0.1:8080` | |
 | `VRF_SHARE_TRUST_PROXY` | off | `1` = rate-limit by `X-Forwarded-For` (only behind your own proxy). |
 | `VRF_SHARE_MAX_BUNDLE_MB` | `64` | A 40-minute match is about 15 MB. |
+| `VRF_SHARE_QUEUES` | `competitive` | Queues accepted (`competitive`, `unrated`, `other`), comma-separated. |
 
 `deploy/` has a systemd unit and a Caddy site. Generate a client key with
 `openssl rand -hex 24`.

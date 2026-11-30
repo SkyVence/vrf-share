@@ -7,6 +7,7 @@
 //!   VRF_SHARE_BIND         listen address (default 127.0.0.1:8080; put a TLS proxy in front)
 //!   VRF_SHARE_TRUST_PROXY  1 = take the client IP from X-Forwarded-For (only behind your proxy)
 //!   VRF_SHARE_MAX_BUNDLE_MB  largest accepted bundle (default 64)
+//!   VRF_SHARE_QUEUES       queues accepted, comma-separated (default `competitive`)
 //!
 //! Endpoints: see DESIGN.md §2.4. `GET /v1/stats` and `GET /` are public.
 
@@ -36,6 +37,7 @@ pub struct App {
     client_key: String,
     trust_proxy: bool,
     max_bundle: usize,
+    queues: Vec<String>,
     limits: limit::Limits,
     stats: stats::Cache,
 }
@@ -155,9 +157,13 @@ async fn put_upload(
         return Err(err(StatusCode::NOT_FOUND, "no such pending upload"));
     }
     // Parse and check off the async threads: a bundle is a few MB of Parquet.
+    let queues = app.queues.clone();
     let checked = tokio::task::spawn_blocking(move || -> Result<vrf_share_bundle::MatchSummary, String> {
         let b = vrf_share_bundle::from_tar(&body).map_err(|e| e.to_string())?;
         vrf_share_bundle::check(&b).map_err(|e| e.to_string())?;
+        if !queues.contains(&b.manifest.queue) {
+            return Err(format!("{} matches aren't collected (only {})", b.manifest.queue, queues.join(", ")));
+        }
         Ok(vrf_share_bundle::summarize(&b))
     });
     let body_again = checked.await.map_err(|e| anyhow::anyhow!(e))?;
@@ -240,6 +246,11 @@ async fn main() -> anyhow::Result<()> {
         client_key,
         trust_proxy: std::env::var("VRF_SHARE_TRUST_PROXY").is_ok_and(|v| v == "1"),
         max_bundle: max_mb * 1024 * 1024,
+        queues: std::env::var("VRF_SHARE_QUEUES")
+            .unwrap_or_else(|_| "competitive".into())
+            .split(',')
+            .map(|q| q.trim().to_string())
+            .collect(),
         limits: limit::Limits::default(),
         stats: stats::Cache::default(),
     });

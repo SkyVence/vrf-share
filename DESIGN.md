@@ -251,3 +251,22 @@ On the three spike replays (Ascent and Abyss on 13.06, Sunset on 13.10):
   and `/v1/stats` updates.
 - Falls into the void on Abyss produced positions far off the map and speeds above 5,000 u/s;
   such samples are dropped in extraction, and the speed limit is 12,000 u/s.
+
+## 8. Queue filter, updater, tray (2026-11-30)
+
+- **Queue.** Replays have no queue field. `core::classify` guesses: not Bomb mode or not 10
+  players → `other`; fewer than 6 players with a rank tier → `unrated`; 25+ rounds ending on a
+  1-round margin (overtime with no win-by-two) → `unrated`; otherwise `competitive`. The
+  manifest carries `queue`; the client skips non-competitive matches and the server refuses
+  queues outside `VRF_SHARE_QUEUES` (default `competitive`). **Unverified:** all three sample
+  replays are competitive. An unrated, Swiftplay and custom replay are needed to check that
+  unrated games really lack rank tiers.
+- **Updater** (`crates/client/src/update.rs`). Latest GitHub release → asset
+  `vrf-share-<tag>-<target>.zip` → SHA-256 checked against `SHA256SUMS.txt` → `self-replace`,
+  plus any sibling vrf-share executables in the same folder. The CLI mentions updates once a
+  day; the tray installs them when "Install updates automatically" is on (default) and
+  restarts. Needs the repository public (unauthenticated API); until then checks fail quietly.
+- **Tray** (`crates/tray`, Windows only). tao event loop + tray-icon menu; a worker thread
+  rescans the Demos folder every 60 s, shares settled replays (older than 30 s) when automatic
+  sharing is on, checks for updates daily and builds reports. One instance per user via a lock
+  file. "Start with Windows" writes `HKCU\…\Run\vrf-share`.

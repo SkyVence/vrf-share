@@ -8,6 +8,8 @@ gameplay data to help train models of how players move and fight.
   running.
 - **Your report stays on your computer.** `vrf-share report` writes one HTML file: scoreboard,
   every round on a map, your duels, where your abilities landed, your credits.
+- **Only competitive matches are shared.** Unrated, Swiftplay, Deathmatch, customs and other
+  modes are skipped (reports still work for them).
 - **Sharing is opt-in and anonymous.** Bundles carry no names, account ids, match id or dates.
   Each player gets a random id that changes in every bundle. Run `vrf-share privacy` for the
   full list, or `vrf-share export` to look at a bundle before sending anything.
@@ -30,6 +32,13 @@ vrf-share upload                # share the newest replay (asks for consent the 
 vrf-share upload --all          # share every replay not shared yet
 vrf-share forget                # delete everything you have shared
 ```
+
+On Windows the zip also has `vrf-share-tray.exe`: an icon in the notification area that opens
+the report for your latest match, and, once you turn it on, shares new competitive matches by
+itself. It can start with Windows and installs updates by itself (both can be turned off).
+
+Official builds check GitHub for a new release once a day. `vrf-share update` installs it after
+checking its SHA-256 against the release's `SHA256SUMS.txt`.
 
 Replays live in `%LOCALAPPDATA%\VALORANT\Saved\Demos`; pass `--dir` for another folder. Replays
 stop working after a game patch, so share soon after playing. After a patch, vrf-share needs an
@@ -61,5 +70,7 @@ Uploads only work in official release builds, which have the server address comp
 | `crates/bundle` | Bundle tables, tar/Parquet format, plausibility checks, per-match summary |
 | `crates/core` | `.vrf` → match model (via vrfkit) → anonymous bundle |
 | `crates/report` | The local HTML report |
+| `crates/client` | Local state, upload client, self-update (shared by the CLI and tray) |
 | `crates/cli` | The `vrf-share` command |
+| `crates/tray` | The Windows tray app |
 | `crates/server` | Upload API, SQLite storage, public stats |

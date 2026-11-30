@@ -52,6 +52,8 @@ pub struct Manifest {
     pub map: String,
     /// Game mode class, e.g. `Bomb` or `Swiftplay` (empty when unknown).
     pub mode: String,
+    /// `competitive`, `unrated` or `other` (see `vrf_share_core::classify`).
+    pub queue: String,
     pub rounds: u32,
     pub duration_ms: u32,
 }

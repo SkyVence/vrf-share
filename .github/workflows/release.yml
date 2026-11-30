@@ -31,12 +31,17 @@ jobs:
         env:
           VRF_SHARE_ENDPOINT: ${{ secrets.VRF_SHARE_ENDPOINT }}
           VRF_SHARE_CLIENT_KEY: ${{ secrets.VRF_SHARE_CLIENT_KEY }}
-        run: cargo build --release --locked -p vrf-share-cli --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          cargo build --release --locked -p vrf-share-cli --target ${{ matrix.target }}
+          # The tray app is Windows-only (VALORANT is).
+          if [ "$RUNNER_OS" = "Windows" ]; then cargo build --release --locked -p vrf-share-tray --target ${{ matrix.target }}; fi
       - name: Package
         shell: bash
         run: |
           mkdir dist
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/
+          if [ "$RUNNER_OS" = "Windows" ]; then cp target/${{ matrix.target }}/release/vrf-share-tray.exe dist/; fi
           cp LICENSE NOTICE.md README.md dist/
           name=vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
           cd dist

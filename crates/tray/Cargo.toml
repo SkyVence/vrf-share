@@ -1,0 +1,22 @@
+[package]
+name = "vrf-share-tray"
+description = "vrf-share tray app: watches the replay folder, makes reports, shares competitive matches"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "vrf-share-tray"
+path = "src/main.rs"
+
+# VALORANT only runs on Windows, so the tray app is Windows-only; elsewhere it prints a note.
+[target.'cfg(windows)'.dependencies]
+vrf-share-core.workspace = true
+vrf-share-client.workspace = true
+anyhow.workspace = true
+tray-icon = "0.27"
+tao = "0.38"
+rfd = { version = "0.18", default-features = false }
+open = "5"
+winreg = "0.56"

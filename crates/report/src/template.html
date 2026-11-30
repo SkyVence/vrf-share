@@ -22,6 +22,8 @@ th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white
 th{color:var(--mute);font-weight:500;font-size:13px}
 td:first-child,th:first-child{text-align:left}
 tr.me td{font-weight:650}
+#board tr[data-p]{cursor:pointer}
+#board tr[data-p]:hover td{background:var(--bg)}
 tr.me td:first-child::after{content:" (you)";color:var(--me);font-weight:500}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline}
 .scroll{overflow-x:auto}
@@ -73,7 +75,7 @@ The map outline is drawn from where players walked, not from game art.</footer>
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const me = D.me;
+let me = D.me;
 const P = D.players;
 const label = i => `${P[i].agent} (${P[i].team})`;
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -82,37 +84,6 @@ const red = D.rounds.filter(r => r.winner === 'red').length, blue = D.rounds.fil
 document.getElementById('title').textContent = `${D.map} · ${red}–${blue}`;
 document.getElementById('sub').textContent =
   `${D.mode || 'Match'} · ${D.rounds.length} rounds · ${Math.round(D.duration_ms / 60000)} min · ${D.build}`;
-
-// --- you ---
-const you = document.getElementById('you');
-if (me == null) {
-  you.innerHTML = '<h2>Overview</h2><p class="muted">Run <code>vrf-share report --me &lt;agent&gt;</code> to highlight your own stats.</p>';
-} else {
-  const p = P[me], won = (p.team === 'red' ? red > blue : blue > red);
-  const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
-  const adr = Math.round(p.damage / D.rounds.length);
-  const hs = p.kills ? Math.round(100 * p.hs / p.kills) : 0;
-  you.innerHTML = `<h2>You played ${esc(p.agent)} on ${esc(p.team)} · ${won ? 'win' : (red === blue ? 'draw' : 'loss')}</h2>
-  <div class="grid">
-    <div class="stat"><b>${p.kills} / ${p.deaths}</b><span>kills / deaths (K/D ${kd})</span></div>
-    <div class="stat"><b>${adr}</b><span>damage per round</span></div>
-    <div class="stat"><b>${hs}%</b><span>headshot kills</span></div>
-    <div class="stat"><b>${p.first_kills} / ${p.first_deaths}</b><span>first kills / first deaths</span></div>
-    <div class="stat"><b>${p.casts}</b><span>abilities used</span></div>
-  </div>`;
-}
-
-// --- scoreboard ---
-const order = P.map((p, i) => i).sort((a, b) => P[a].team.localeCompare(P[b].team) || P[b].kills - P[a].kills);
-let h = '<tr><th>Player</th><th>K</th><th>D</th><th>Assist*</th><th>ADR</th><th>HS%</th><th>FK</th><th>FD</th><th>Abilities</th><th>Rank tier</th></tr>';
-for (const i of order) {
-  const p = P[i];
-  h += `<tr class="${i === me ? 'me' : ''}"><td><span class="dot" style="background:var(--${p.team === 'red' ? 'red' : 'blue'})"></span>${esc(p.agent)}</td>
-  <td>${p.kills}</td><td>${p.deaths}</td><td>${p.assists_dmg}</td><td>${Math.round(p.damage / D.rounds.length)}</td>
-  <td>${p.kills ? Math.round(100 * p.hs / p.kills) : 0}</td><td>${p.first_kills}</td><td>${p.first_deaths}</td><td>${p.casts}</td><td>${p.rank ?? ''}</td></tr>`;
-}
-document.getElementById('board').innerHTML = h +
-  '<tr><td colspan="10" class="muted" style="text-align:left">*Assist: 50+ damage on an enemy a teammate killed that round.</td></tr>';
 
 // --- map transform ---
 let toUV;
@@ -139,6 +110,8 @@ const floor = document.createElement('canvas'); floor.width = floor.height = W;
   }
 }
 
+
+let curRound = 0;
 function drawRound(ri) {
   ctx.clearRect(0, 0, W, W);
   ctx.drawImage(floor, 0, 0);
@@ -181,7 +154,43 @@ function drawRound(ri) {
   document.querySelectorAll('.rounds button').forEach((b, i) => b.classList.toggle('sel', i === ri));
 }
 
+
+function renderAll() {
+// --- you ---
+const you = document.getElementById('you');
+if (me == null) {
+  you.innerHTML = '<h2>Overview</h2><p class="muted">Click your row in the scoreboard to see your own stats, duels and paths.</p>';
+} else {
+  const p = P[me], won = (p.team === 'red' ? red > blue : blue > red);
+  const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
+  const adr = Math.round(p.damage / D.rounds.length);
+  const hs = p.kills ? Math.round(100 * p.hs / p.kills) : 0;
+  you.innerHTML = `<h2>You played ${esc(p.agent)} on ${esc(p.team)} · ${won ? 'win' : (red === blue ? 'draw' : 'loss')}</h2>
+  <div class="grid">
+    <div class="stat"><b>${p.kills} / ${p.deaths}</b><span>kills / deaths (K/D ${kd})</span></div>
+    <div class="stat"><b>${adr}</b><span>damage per round</span></div>
+    <div class="stat"><b>${hs}%</b><span>headshot kills</span></div>
+    <div class="stat"><b>${p.first_kills} / ${p.first_deaths}</b><span>first kills / first deaths</span></div>
+    <div class="stat"><b>${p.casts}</b><span>abilities used</span></div>
+  </div>`;
+}
+
+// --- scoreboard ---
+const order = P.map((p, i) => i).sort((a, b) => P[a].team.localeCompare(P[b].team) || P[b].kills - P[a].kills);
+let h = '<tr><th>Player</th><th>K</th><th>D</th><th>Assist*</th><th>ADR</th><th>HS%</th><th>FK</th><th>FD</th><th>Abilities</th><th>Rank tier</th></tr>';
+for (const i of order) {
+  const p = P[i];
+  h += `<tr class="${i === me ? 'me' : ''}" data-p="${i}" title="Click: this was me"><td><span class="dot" style="background:var(--${p.team === 'red' ? 'red' : 'blue'})"></span>${esc(p.agent)}</td>
+  <td>${p.kills}</td><td>${p.deaths}</td><td>${p.assists_dmg}</td><td>${Math.round(p.damage / D.rounds.length)}</td>
+  <td>${p.kills ? Math.round(100 * p.hs / p.kills) : 0}</td><td>${p.first_kills}</td><td>${p.first_deaths}</td><td>${p.casts}</td><td>${p.rank ?? ''}</td></tr>`;
+}
+document.getElementById('board').innerHTML = h +
+  '<tr><td colspan="10" class="muted" style="text-align:left;white-space:normal">*Assist: 50+ damage on an enemy a teammate killed that round. Click a row to view the match as that player.</td></tr>';
+document.querySelectorAll('#board tr[data-p]').forEach(tr => tr.onclick = () => { me = +tr.dataset.p; renderAll(); });
+
+
 const rb = document.getElementById('rounds');
+  rb.innerHTML = '';
 D.rounds.forEach((r, i) => {
   const b = document.createElement('button');
   b.textContent = i + 1;
@@ -189,10 +198,10 @@ D.rounds.forEach((r, i) => {
   if (me != null && D.kills.some(k => k.r === i && k.k === me)) b.classList.add('mekill');
   if (me != null && D.kills.some(k => k.r === i && k.v === me)) b.classList.add('medied');
   b.title = `${r.winner || '?'} · ${r.result || ''}`;
-  b.onclick = () => drawRound(i);
+  b.onclick = () => { curRound = i; drawRound(i); };
   rb.appendChild(b);
 });
-drawRound(0);
+drawRound(curRound);
 
 // --- duels ---
 const du = document.getElementById('duels');
@@ -216,6 +225,9 @@ const vals = D.money.map(r => r[who]);
 const mx = Math.max(1, ...vals.filter(v => v != null));
 mo.innerHTML = vals.map((v, i) => `<div title="Round ${i + 1}: ${v ?? '?'} credits" style="height:${100 * (v ?? 0) / mx}%"></div>`).join('');
 document.getElementById('moneyinfo').textContent = `${me == null ? label(0) : 'Your'} credits at the start of each round (max ${mx}).`;
+
+}
+renderAll();
 </script>
 </body>
 </html>

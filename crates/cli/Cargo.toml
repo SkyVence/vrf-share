@@ -13,14 +13,8 @@ path = "src/main.rs"
 [dependencies]
 vrf-share-bundle.workspace = true
 vrf-share-core.workspace = true
-vrf-share-report.workspace = true
+vrf-share-client.workspace = true
 anyhow.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
-dirs = "6"
-ureq = { version = "3", features = ["json"] }
 open = "5"
 tar.workspace = true
-rand.workspace = true
-hex.workspace = true

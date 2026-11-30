@@ -63,6 +63,53 @@ pub struct Match {
     pub zones: Vec<(u32, u8, String)>,
 }
 
+/// Which kind of match a replay is. The replay has no queue field (checked on 13.06 and 13.10), so
+/// this is inferred:
+/// - any game mode other than the standard spike mode (`Bomb`) is `OtherMode`: Swiftplay, Spike
+///   Rush, Deathmatch, Escalation, Team Deathmatch, …;
+/// - a standard match that ended by one round after 12–12 is `Unrated` (competitive overtime
+///   needs a two-round lead; unrated ends with sudden death);
+/// - a standard match where fewer than 6 of 10 players have a rank tier is `Unrated` (custom
+///   games, unrated lobbies of unranked players).
+///
+/// Not verified yet: whether unrated replays carry the players' real rank tiers. If they do, an
+/// unrated match that ends 13–x is classified `Competitive`. Premier is classified `Competitive`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Queue {
+    Competitive,
+    Unrated,
+    OtherMode,
+}
+
+impl Queue {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Queue::Competitive => "competitive",
+            Queue::Unrated => "unrated",
+            Queue::OtherMode => "other",
+        }
+    }
+}
+
+/// Rank tiers 0–2 are "unranked" / unused; real ranks start at 3 (Iron 1).
+const FIRST_RANKED_TIER: i32 = 3;
+
+pub fn classify(m: &Match) -> Queue {
+    if m.mode != "Bomb" || m.players.len() != 10 {
+        return Queue::OtherMode;
+    }
+    let ranked = m.players.iter().filter(|p| p.rank_tier.is_some_and(|t| t >= FIRST_RANKED_TIER)).count();
+    if ranked < 6 {
+        return Queue::Unrated;
+    }
+    let red = m.rounds.iter().filter(|r| r.winner_team.as_deref() == Some("red")).count();
+    let blue = m.rounds.iter().filter(|r| r.winner_team.as_deref() == Some("blue")).count();
+    if red + blue >= 25 && red.abs_diff(blue) == 1 {
+        return Queue::Unrated;
+    }
+    Queue::Competitive
+}
+
 /// Build the upload bundle. The pseudonym key is drawn here and dropped on return, so nobody,
 /// including the uploader, can link a pid to an account or to the same player in another bundle.
 pub fn anonymize(m: &Match) -> Bundle {
@@ -80,6 +127,7 @@ pub fn anonymize(m: &Match) -> Bundle {
             game_build: m.game_build.clone(),
             map: m.map.clone(),
             mode: m.mode.clone(),
+            queue: classify(m).as_str().into(),
             rounds: m.rounds.len() as u32,
             duration_ms: m.duration_ms,
         },
@@ -140,6 +188,35 @@ pub fn find_replays(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_rounds(m: &mut Match, red: usize, blue: usize) {
+        m.rounds = (0..red + blue)
+            .map(|i| bundle::Round {
+                round: i as u16,
+                winner_team: Some(if i < red { "red" } else { "blue" }.into()),
+                ..Default::default()
+            })
+            .collect();
+    }
+
+    #[test]
+    fn queue_rules() {
+        let mut m = tiny();
+        m.mode = "Bomb".into();
+        with_rounds(&mut m, 13, 7);
+        assert_eq!(classify(&m), Queue::Competitive);
+        with_rounds(&mut m, 14, 12);
+        assert_eq!(classify(&m), Queue::Competitive, "competitive overtime: win by two");
+        with_rounds(&mut m, 13, 12);
+        assert_eq!(classify(&m), Queue::Unrated, "sudden death");
+        with_rounds(&mut m, 13, 7);
+        for p in &mut m.players[..5] {
+            p.rank_tier = Some(0);
+        }
+        assert_eq!(classify(&m), Queue::Unrated, "mostly unranked players");
+        m.mode = "Swiftplay".into();
+        assert_eq!(classify(&m), Queue::OtherMode);
+    }
 
     fn tiny() -> Match {
         Match {
