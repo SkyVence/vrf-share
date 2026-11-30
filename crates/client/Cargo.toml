@@ -20,3 +20,8 @@ ureq = { version = "3", features = ["json"] }
 semver = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 self-replace = "1"
+
+[features]
+# Test builds only (never in releases): VRF_SHARE_UPDATE_URL replaces the GitHub releases API
+# URL so the updater can be tested against a local fake release.
+test-updates = []

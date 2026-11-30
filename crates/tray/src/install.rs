@@ -1,0 +1,208 @@
+//! Per-user install and uninstall, built into the tray exe so the release needs no installer
+//! tool and no admin rights.
+//!
+//! Install: copies `vrf-share-tray.exe` (and `vrf-share.exe` if it sits next to it) to
+//! `%LOCALAPPDATA%\Programs\vrf-share`, adds a Start menu shortcut, an entry in Settings > Apps
+//! (HKCU Uninstall key), and starts with Windows. Uninstall reverses all of it; the player
+//! chooses whether to delete their local settings/reports and the data they shared.
+//! The self-updater replaces files in place, so it keeps working on an installed copy.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use vrf_share_client::{State, api, update};
+use winreg::RegKey;
+use winreg::enums::HKEY_CURRENT_USER;
+
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\vrf-share";
+const TRAY_EXE: &str = "vrf-share-tray.exe";
+const CLI_EXE: &str = "vrf-share.exe";
+/// Signalled by the uninstaller/installer to make a running tray quit.
+const QUIT_EVENT: &str = "Local\\vrf-share-tray-quit";
+
+pub fn install_dir() -> Result<PathBuf> {
+    Ok(dirs_local()?.join("Programs").join("vrf-share"))
+}
+
+fn dirs_local() -> Result<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).context("LOCALAPPDATA is not set")
+}
+
+fn shortcut_path() -> Result<PathBuf> {
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).context("APPDATA is not set")?;
+    Ok(appdata.join(r"Microsoft\Windows\Start Menu\Programs\vrf-share.lnk"))
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// True when this exe runs from the install folder.
+pub fn running_installed() -> bool {
+    let (Ok(exe), Ok(dir)) = (std::env::current_exe(), install_dir()) else { return false };
+    exe.parent().is_some_and(|p| same_dir(p, &dir))
+}
+
+pub fn is_installed() -> bool {
+    install_dir().map(|d| d.join(TRAY_EXE).exists()).unwrap_or(false)
+}
+
+/// Copy ourselves (and the CLI next to us) into the install folder and register. Returns the
+/// installed tray exe.
+pub fn install() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let src = exe.parent().context("exe has no folder")?.to_path_buf();
+    let dir = install_dir()?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("can't create {}", dir.display()))?;
+    stop_running_tray();
+
+    let target = dir.join(TRAY_EXE);
+    copy_retry(&exe, &target)?;
+    let cli = src.join(CLI_EXE);
+    if cli.exists() {
+        copy_retry(&cli, &dir.join(CLI_EXE))?;
+    }
+    for doc in ["LICENSE", "NOTICE.md", "README.md"] {
+        let _ = std::fs::copy(src.join(doc), dir.join(doc));
+    }
+
+    register(&dir)?;
+    if let Ok(lnk) = shortcut_path()
+        && let Ok(l) = mslnk::ShellLink::new(&target)
+    {
+        let _ = l.create_lnk(lnk);
+    }
+    crate::app::set_autostart_for(&target, true)?;
+    Ok(target)
+}
+
+/// Write the Settings > Apps entry (also refreshes the version after a self-update).
+pub fn register(dir: &Path) -> Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(UNINSTALL_KEY)?;
+    let tray = dir.join(TRAY_EXE);
+    key.set_value("DisplayName", &"vrf-share")?;
+    key.set_value("DisplayVersion", &update::current().to_string())?;
+    key.set_value("Publisher", &"vrf-share contributors")?;
+    key.set_value("URLInfoAbout", &format!("https://github.com/{}", update::REPO))?;
+    key.set_value("InstallLocation", &dir.display().to_string())?;
+    key.set_value("DisplayIcon", &tray.display().to_string())?;
+    key.set_value("UninstallString", &format!("\"{}\" --uninstall", tray.display()))?;
+    key.set_value("QuietUninstallString", &format!("\"{}\" --uninstall --quiet", tray.display()))?;
+    key.set_value("NoModify", &1u32)?;
+    key.set_value("NoRepair", &1u32)?;
+    let kb = std::fs::read_dir(dir)
+        .map(|it| it.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024)
+        .unwrap_or(0);
+    key.set_value("EstimatedSize", &(kb as u32))?;
+    Ok(())
+}
+
+pub struct UninstallChoice {
+    pub delete_local: bool,
+    pub delete_shared: bool,
+}
+
+/// Remove everything `install` added. Must be called from the installed exe or any copy; the
+/// running exe deletes itself after it exits.
+pub fn uninstall(choice: &UninstallChoice) -> Result<()> {
+    stop_running_tray();
+    if choice.delete_shared {
+        let mut st = State::load();
+        if st.token.is_some() {
+            api::forget(&mut st).context("couldn't delete the shared data on the server")?;
+        }
+    }
+    crate::app::set_autostart(false)?;
+    let _ = std::fs::remove_file(shortcut_path()?);
+    let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(UNINSTALL_KEY);
+    if choice.delete_local {
+        let _ = std::fs::remove_dir_all(State::dir());
+    }
+
+    let dir = install_dir()?;
+    let exe = std::env::current_exe()?;
+    let inside = exe.parent().is_some_and(|p| same_dir(p, &dir));
+    if dir.exists() {
+        for entry in std::fs::read_dir(&dir)?.flatten() {
+            let p = entry.path();
+            if inside && same_dir(&p, &exe) {
+                continue;
+            }
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+        if inside {
+            // The running exe can't delete itself directly: self_replace schedules it.
+            self_replace::self_delete_outside_path(&dir)?;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    Ok(())
+}
+
+fn copy_retry(from: &Path, to: &Path) -> Result<()> {
+    if same_dir(from, to) {
+        return Ok(());
+    }
+    let mut last = None;
+    for _ in 0..20 {
+        match std::fs::copy(from, to) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err(last.unwrap()).with_context(|| format!("can't write {} (is vrf-share still running?)", to.display()))
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Ask a running tray (any copy) to quit, and wait until it has released its lock.
+pub fn stop_running_tray() {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+    let name = wide(QUIT_EVENT);
+    // SAFETY: plain Win32 calls with a valid NUL-terminated name; the handle is closed.
+    let signalled = unsafe {
+        let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if h.is_null() {
+            false
+        } else {
+            SetEvent(h);
+            CloseHandle(h);
+            true
+        }
+    };
+    if signalled {
+        // The tray holds tray.lock while it runs.
+        for _ in 0..40 {
+            if crate::app::lock_free() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// Call `on_quit` when another process asks this tray to quit.
+pub fn listen_for_quit(on_quit: impl FnOnce() + Send + 'static) {
+    use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+    let name = wide(QUIT_EVENT);
+    // SAFETY: creates (or opens) a named auto-reset event; the handle lives for the process.
+    let h = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+    if h.is_null() {
+        return;
+    }
+    let h = h as usize; // raw handles aren't Send; the value is
+    std::thread::spawn(move || {
+        // SAFETY: the handle stays open for the life of the process.
+        unsafe { WaitForSingleObject(h as _, INFINITE) };
+        on_quit();
+    });
+}

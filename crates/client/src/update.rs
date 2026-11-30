@@ -60,9 +60,17 @@ fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>> {
     Ok(res)
 }
 
+fn latest_url() -> String {
+    #[cfg(feature = "test-updates")]
+    if let Ok(u) = std::env::var("VRF_SHARE_UPDATE_URL") {
+        return u;
+    }
+    format!("https://api.github.com/repos/{REPO}/releases/latest")
+}
+
 /// The latest published release, if it is newer than this build and has a zip for this target.
 pub fn check() -> Result<Option<Release>> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let url = latest_url();
     let r: GhRelease = get(&url)?.body_mut().read_json()?;
     if r.draft || r.prerelease {
         return Ok(None);

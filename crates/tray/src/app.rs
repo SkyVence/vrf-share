@@ -22,6 +22,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 enum Ui {
     Status(String),
     Restart,
+    Quit,
     Menu(MenuEvent),
 }
 
@@ -49,6 +50,17 @@ pub fn run() -> Result<()> {
         MenuEvent::set_event_handler(Some(handler));
     }
 
+    {
+        let proxy = proxy.clone();
+        crate::install::listen_for_quit(move || {
+            let _ = proxy.send_event(Ui::Quit);
+        });
+    }
+    let installed = crate::install::running_installed();
+    if installed && let Ok(dir) = crate::install::install_dir() {
+        let _ = crate::install::register(&dir); // keeps the version in Settings > Apps current after updates
+    }
+
     let st = State::load();
     let can_share = api::endpoint().is_some();
     let status = MenuItem::new("Starting…", false, None);
@@ -61,6 +73,7 @@ pub fn run() -> Result<()> {
     let privacy = MenuItem::new("What is shared…", true, None);
     let forget = MenuItem::new("Delete everything I shared…", can_share, None);
     let check = MenuItem::new("Check for updates", true, None);
+    let uninstall = MenuItem::new("Uninstall vrf-share…", installed, None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::new();
     menu.append_items(&[
@@ -77,6 +90,8 @@ pub fn run() -> Result<()> {
         &auto_update,
         &autostart,
         &check,
+        &PredefinedMenuItem::separator(),
+        &uninstall,
         &quit,
     ])?;
 
@@ -104,6 +119,10 @@ pub fn run() -> Result<()> {
                 if let Some(t) = &tray {
                     let _ = t.set_tooltip(Some(format!("vrf-share: {text}")));
                 }
+            }
+            Event::UserEvent(Ui::Quit) => {
+                tray.take();
+                *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(Ui::Restart) => {
                 tray.take();
@@ -155,6 +174,11 @@ pub fn run() -> Result<()> {
                     }
                 } else if id == *check.id() {
                     let _ = jobs_tx.send(Job::CheckUpdate { manual: true });
+                } else if id == *uninstall.id() {
+                    // The uninstaller asks this process to quit through the quit event.
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).arg("--uninstall").spawn();
+                    }
                 } else if id == *quit.id() {
                     tray.take();
                     *control_flow = ControlFlow::Exit;
@@ -166,6 +190,15 @@ pub fn run() -> Result<()> {
 }
 
 /// One tray per user: a lock file in the state folder (released when the process exits).
+/// True when no tray holds the lock (used by the installer to wait for a tray to exit).
+pub fn lock_free() -> bool {
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(State::dir().join("tray.lock"))
+    else {
+        return true;
+    };
+    f.try_lock().is_ok()
+}
+
 fn single_instance() -> Result<Option<std::fs::File>> {
     std::fs::create_dir_all(State::dir())?;
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(State::dir().join("tray.lock"))?;
@@ -192,7 +225,7 @@ fn ensure_consent() -> bool {
     yes
 }
 
-fn confirm(title: &str, text: &str) -> bool {
+pub fn confirm(title: &str, text: &str) -> bool {
     rfd::MessageDialog::new()
         .set_title(title)
         .set_description(text)
@@ -202,7 +235,7 @@ fn confirm(title: &str, text: &str) -> bool {
         == rfd::MessageDialogResult::Yes
 }
 
-fn info(title: &str, text: &str) {
+pub fn info(title: &str, text: &str) {
     rfd::MessageDialog::new().set_title(title).set_description(text).set_level(rfd::MessageLevel::Info).show();
 }
 
@@ -215,12 +248,15 @@ fn autostart_enabled() -> bool {
         .is_ok()
 }
 
-fn set_autostart(on: bool) -> Result<()> {
+pub fn set_autostart(on: bool) -> Result<()> {
+    set_autostart_for(&std::env::current_exe()?, on)
+}
+
+pub fn set_autostart_for(exe: &Path, on: bool) -> Result<()> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
     let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
     if on {
-        let exe = std::env::current_exe()?;
         key.set_value("vrf-share", &format!("\"{}\"", exe.display()))?;
     } else {
         let _ = key.delete_value("vrf-share");

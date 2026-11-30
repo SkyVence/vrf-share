@@ -10,6 +10,9 @@ repository.workspace = true
 name = "vrf-share"
 path = "src/main.rs"
 
+[features]
+test-updates = ["vrf-share-client/test-updates"]
+
 [dependencies]
 vrf-share-bundle.workspace = true
 vrf-share-core.workspace = true
