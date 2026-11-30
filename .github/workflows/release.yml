@@ -38,7 +38,9 @@ jobs:
           mkdir dist
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/
           cp LICENSE NOTICE.md README.md dist/
-          cd dist && 7z a ../vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip . > /dev/null
+          name=vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../$name" . > /dev/null; else zip -qr "../$name" .; fi
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
