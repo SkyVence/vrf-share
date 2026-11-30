@@ -59,6 +59,7 @@ pub fn run() -> Result<()> {
     let installed = crate::install::running_installed();
     if installed && let Ok(dir) = crate::install::install_dir() {
         let _ = crate::install::register(&dir); // keeps the version in Settings > Apps current after updates
+        update::clean_leftovers(&dir);
     }
 
     let st = State::load();
@@ -271,6 +272,12 @@ fn worker(jobs: Receiver<Job>, ui: EventLoopProxy<Ui>) {
         let _ = ui.send_event(Ui::Status(s));
     };
     let mut first = true;
+    // "Update x available" stays in the status line until it's installed.
+    let mut note: Option<String> = None;
+    let status = |note: &Option<String>, s: String| match note {
+        Some(n) => format!("{s} · {n}"),
+        None => s,
+    };
     loop {
         let job = if first {
             first = false;
@@ -279,22 +286,22 @@ fn worker(jobs: Receiver<Job>, ui: EventLoopProxy<Ui>) {
             jobs.recv_timeout(SCAN_EVERY)
         };
         match job {
-            Ok(Job::ShareNow) => say(share_pending(&say, true)),
+            Ok(Job::ShareNow) => say(status(&note, share_pending(&say, true))),
             Ok(Job::OpenReport) => say(match open_latest_report() {
                 Ok(s) => s,
                 Err(e) => format!("Report failed: {e:#}"),
             }),
             Ok(Job::CheckUpdate { manual }) => {
                 if let Some(msg) = update_step(manual, &ui) {
-                    say(msg);
+                    note = Some(msg);
                 }
-                say(share_pending(&say, false));
+                say(status(&note, share_pending(&say, false)));
             }
             Ok(Job::Rescan) | Err(RecvTimeoutError::Timeout) => {
                 if let Some(msg) = update_step(false, &ui) {
-                    say(msg);
+                    note = Some(msg);
                 }
-                say(share_pending(&say, false));
+                say(status(&note, share_pending(&say, false)));
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }

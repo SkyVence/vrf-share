@@ -15,6 +15,7 @@ tools=$(mktemp -d)
 bin=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin
 ln -s "$bin/rust-lld" "$tools/lld-link"; ln -s "$bin/llvm-ar" "$tools/llvm-lib"; ln -s "$bin/llvm-ar" "$tools/llvm-ar"
 export PATH="$tools:$PATH"
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
 build() { (cd "$root" && cargo xwin build --release --features test-updates -p vrf-share-cli -p vrf-share-tray --target $t); }
 pack() { cp "$root/target/$t/release/vrf-share.exe" "$root/target/$t/release/vrf-share-tray.exe" "$root"/{LICENSE,NOTICE.md,README.md} "$1/"; }
 

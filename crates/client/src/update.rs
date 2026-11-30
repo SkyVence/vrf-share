@@ -130,6 +130,7 @@ pub fn install(rel: &Release) -> Result<Vec<PathBuf>> {
 
     let exe = std::env::current_exe()?;
     let dir = exe.parent().context("executable has no folder")?.to_path_buf();
+    clean_leftovers(&dir);
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip))?;
     let mut replaced = Vec::new();
     for i in 0..archive.len() {
@@ -157,9 +158,15 @@ pub fn install(rel: &Release) -> Result<Vec<PathBuf>> {
         if is_self {
             self_replace::self_replace(&tmp)?;
             let _ = std::fs::remove_file(&tmp);
-        } else {
-            std::fs::rename(&tmp, &target)
-                .with_context(|| format!("can't replace {} (is it running?)", target.display()))?;
+        } else if std::fs::rename(&tmp, &target).is_err() {
+            // Windows can't overwrite a running exe (e.g. the tray while the CLI updates), but
+            // it can rename it: move it aside, put the new one in place. The running program
+            // keeps its old code until it restarts; the aside copy is deleted next time.
+            let aside = dir.join(format!(".{name_str}.old"));
+            let _ = std::fs::remove_file(&aside);
+            std::fs::rename(&target, &aside)
+                .and_then(|_| std::fs::rename(&tmp, &target))
+                .with_context(|| format!("can't replace {}", target.display()))?;
         }
         replaced.push(target);
     }
@@ -167,6 +174,17 @@ pub fn install(rel: &Release) -> Result<Vec<PathBuf>> {
         bail!("the release zip has no executable for this install");
     }
     Ok(replaced)
+}
+
+/// Remove `.<name>.new` / `.<name>.old` files left by an earlier update (ignores files still in use).
+pub fn clean_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with(".vrf-share") && (name.ends_with(".new") || name.ends_with(".old")) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

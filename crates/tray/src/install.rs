@@ -162,31 +162,85 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Ask a running tray (any copy) to quit, and wait until it has released its lock.
+/// Ask a running tray to quit and wait until it has released its lock. The quit event is
+/// per Windows session (`Local\`), so a tray in another session (e.g. uninstall run over SSH or
+/// from another logon) doesn't see it: then the installed tray's process is ended instead.
 pub fn stop_running_tray() {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+    if crate::app::lock_free() {
+        return;
+    }
     let name = wide(QUIT_EVENT);
     // SAFETY: plain Win32 calls with a valid NUL-terminated name; the handle is closed.
-    let signalled = unsafe {
+    unsafe {
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
-        if h.is_null() {
-            false
-        } else {
+        if !h.is_null() {
             SetEvent(h);
             CloseHandle(h);
-            true
         }
+    }
+    if wait_lock_free(Duration::from_secs(5)) {
+        return;
+    }
+    kill_installed_trays();
+    wait_lock_free(Duration::from_secs(5));
+}
+
+fn wait_lock_free(timeout: Duration) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < timeout {
+        if crate::app::lock_free() {
+            std::thread::sleep(Duration::from_millis(300)); // let the exe unmap
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
+/// End every vrf-share-tray.exe running from the install folder (except this process).
+fn kill_installed_trays() {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
-    if signalled {
-        // The tray holds tray.lock while it runs.
-        for _ in 0..40 {
-            if crate::app::lock_free() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(250));
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+        TerminateProcess,
+    };
+    let Ok(dir) = install_dir() else { return };
+    let target = dir.join(TRAY_EXE);
+    let me = std::process::id();
+    // SAFETY: ToolHelp snapshot walk with a correctly sized entry; every handle is closed.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return;
         }
-        std::thread::sleep(Duration::from_millis(300));
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut e) != 0;
+        while more {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let exe_name = String::from_utf16_lossy(&e.szExeFile[..n]);
+            if e.th32ProcessID != me && exe_name.eq_ignore_ascii_case(TRAY_EXE) {
+                let h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+                if !h.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                        let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                        if same_dir(&path, &target) {
+                            TerminateProcess(h, 0);
+                        }
+                    }
+                    CloseHandle(h);
+                }
+            }
+            more = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
     }
 }
 

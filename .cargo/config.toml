@@ -1,0 +1,4 @@
+# Link the C runtime statically on Windows: a clean Windows has no VCRUNTIME140.dll, and the
+# exes must start without the VC++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

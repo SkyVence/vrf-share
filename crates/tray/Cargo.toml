@@ -22,7 +22,7 @@ open = "5"
 winreg = "0.56"
 mslnk = "0.1"
 self-replace = "1"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
 [features]
 # Test builds only: lets VRF_SHARE_UPDATE_URL point the updater at a fake release (see client).
