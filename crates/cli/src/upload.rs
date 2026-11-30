@@ -22,8 +22,7 @@ pub struct Endpoint {
 }
 
 pub fn endpoint() -> Option<Endpoint> {
-    let baked = option_env!("VRF_SHARE_ENDPOINT").zip(option_env!("VRF_SHARE_CLIENT_KEY"));
-    if let Some((base, key)) = baked {
+    if let (Some(base), Some(key)) = (option_env!("VRF_SHARE_ENDPOINT"), option_env!("VRF_SHARE_CLIENT_KEY")) {
         return Some(Endpoint { base: base.trim_end_matches('/').into(), key: key.into() });
     }
     if cfg!(debug_assertions) {

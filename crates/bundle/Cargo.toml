@@ -4,6 +4,7 @@ description = "The anonymous vrf-share bundle: its tables, file format and check
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 arrow.workspace = true

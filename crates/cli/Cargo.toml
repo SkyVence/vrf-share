@@ -4,6 +4,7 @@ description = "Turn your VALORANT replays into a private match report, and optio
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "vrf-share"
