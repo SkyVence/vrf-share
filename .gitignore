@@ -1,0 +1,7 @@
+/target
+# Replays and anything derived from them are player data: never commit them.
+*.vrf
+/out/
+/data/
+*.tar
+report*.html

@@ -1,0 +1,12 @@
+[package]
+name = "vrf-share-report"
+description = "Local HTML match report"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vrf-share-core.workspace = true
+vrf-share-bundle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
