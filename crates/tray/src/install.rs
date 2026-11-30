@@ -3,7 +3,7 @@
 //!
 //! Install: copies `vrf-share-tray.exe` (and `vrf-share.exe` if it sits next to it) to
 //! `%LOCALAPPDATA%\Programs\vrf-share`, adds a Start menu shortcut, an entry in Settings > Apps
-//! (HKCU Uninstall key), and starts with Windows. Uninstall reverses all of it; the player
+//! (HKCU Uninstall key), the user PATH (so `vrf-share` works in any terminal), and starts with Windows. Uninstall reverses all of it; the player
 //! chooses whether to delete their local settings/reports and the data they shared.
 //! The self-updater replaces files in place, so it keeps working on an installed copy.
 
@@ -71,6 +71,7 @@ pub fn install() -> Result<PathBuf> {
     }
 
     register(&dir)?;
+    add_to_path(&dir)?;
     if let Ok(lnk) = shortcut_path()
         && let Ok(l) = mslnk::ShellLink::new(&target)
     {
@@ -117,6 +118,7 @@ pub fn uninstall(choice: &UninstallChoice) -> Result<()> {
         }
     }
     crate::app::set_autostart(false)?;
+    let _ = remove_from_path(&install_dir()?);
     let _ = std::fs::remove_file(shortcut_path()?);
     let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(UNINSTALL_KEY);
     if choice.delete_local {
@@ -141,6 +143,70 @@ pub fn uninstall(choice: &UninstallChoice) -> Result<()> {
         let _ = std::fs::remove_dir_all(&dir);
     }
     Ok(())
+}
+
+// --- PATH (HKCU\Environment\Path, the per-user part of PATH) -------------------------------
+
+fn read_user_path(key: &RegKey) -> (String, winreg::enums::RegType) {
+    match key.get_raw_value("Path") {
+        Ok(v) => {
+            let words: Vec<u16> = v.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+            (String::from_utf16_lossy(&words).trim_end_matches('\0').to_string(), v.vtype)
+        }
+        Err(_) => (String::new(), winreg::enums::REG_EXPAND_SZ),
+    }
+}
+
+fn write_user_path(key: &RegKey, value: &str, vtype: winreg::enums::RegType) -> Result<()> {
+    if value.is_empty() {
+        let _ = key.delete_value("Path");
+    } else {
+        let bytes: Vec<u8> = value.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect();
+        key.set_raw_value("Path", &winreg::RegValue { bytes: bytes.into(), vtype })?;
+    }
+    broadcast_env_change();
+    Ok(())
+}
+
+fn same_entry(entry: &str, dir: &str) -> bool {
+    entry.trim().trim_end_matches('\\').eq_ignore_ascii_case(dir.trim_end_matches('\\'))
+}
+
+/// Add the install folder to the user's PATH so `vrf-share` works from any new terminal. Keeps
+/// the value's type (REG_EXPAND_SZ keeps %VARS% working) and the other entries untouched.
+pub fn add_to_path(dir: &Path) -> Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey("Environment")?;
+    let (path, vtype) = read_user_path(&key);
+    let dir = dir.display().to_string();
+    if path.split(';').any(|e| same_entry(e, &dir)) {
+        return Ok(());
+    }
+    let new = if path.trim().is_empty() { dir } else { format!("{};{dir}", path.trim_end_matches(';')) };
+    write_user_path(&key, &new, vtype)
+}
+
+pub fn remove_from_path(dir: &Path) -> Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey("Environment")?;
+    let (path, vtype) = read_user_path(&key);
+    let dir = dir.display().to_string();
+    if !path.split(';').any(|e| same_entry(e, &dir)) {
+        return Ok(());
+    }
+    let kept: Vec<&str> = path.split(';').filter(|e| !e.is_empty() && !same_entry(e, &dir)).collect();
+    write_user_path(&key, &kept.join(";"), vtype)
+}
+
+/// Tell Explorer (and so new terminals) that the environment changed.
+fn broadcast_env_change() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+    };
+    let env = wide("Environment");
+    let mut result = 0usize;
+    // SAFETY: lParam points to a NUL-terminated string that outlives the call.
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, env.as_ptr() as isize, SMTO_ABORTIFHUNG, 5000, &mut result);
+    }
 }
 
 fn copy_retry(from: &Path, to: &Path) -> Result<()> {

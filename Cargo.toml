@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bundle", "crates/core", "crates/report", "crates/client", "crates/cli", "crates/tray", "crates/server"]
+members = ["crates/bundle", "crates/core", "crates/report", "crates/client", "crates/cli", "crates/tray", "crates/server", "crates/winres"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ vrf-share-bundle = { path = "crates/bundle" }
 vrf-share-core = { path = "crates/core" }
 vrf-share-report = { path = "crates/report" }
 vrf-share-client = { path = "crates/client" }
+vrf-share-winres = { path = "crates/winres" }
 # Not on crates.io yet: pinned to a release tag (see DESIGN.md §2.5 on game-patch bumps).
 vrfkit = { git = "https://github.com/yakisoba0728/vrfkit", tag = "v0.7.0", default-features = false }
 arrow = { version = "60", default-features = false }

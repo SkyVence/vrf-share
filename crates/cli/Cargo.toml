@@ -21,3 +21,6 @@ anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
 open = "5"
 tar.workspace = true
+
+[build-dependencies]
+vrf-share-winres.workspace = true

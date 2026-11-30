@@ -107,7 +107,7 @@ pub fn run() -> Result<()> {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {
-                let icon = Icon::from_rgba(crate::icon::rgba(32), 32, 32).expect("valid icon");
+                let icon = Icon::from_rgba(vrf_share_winres::icon::rgba(32), 32, 32).expect("valid icon");
                 tray = TrayIconBuilder::new()
                     .with_menu(Box::new(menu.clone()))
                     .with_tooltip("vrf-share")
@@ -162,7 +162,7 @@ pub fn run() -> Result<()> {
                 } else if id == *privacy.id() {
                     info("What vrf-share shares", PRIVACY);
                 } else if id == *forget.id() {
-                    if confirm("Delete everything this computer has shared?", "This deletes every bundle shared from this computer on the server and turns sharing off.") {
+                    if choose("vrf-share", "Delete everything this computer has shared?\n\nThis deletes every match shared from this computer on the server and turns sharing off.", &["Delete everything", "Cancel"]) == Some(0) {
                         let mut st = State::load();
                         match api::forget(&mut st) {
                             Ok(()) => {
@@ -218,7 +218,7 @@ fn ensure_consent() -> bool {
     if st.consent {
         return true;
     }
-    let yes = confirm("Share anonymous match data?", &format!("{PRIVACY}\n\nShare anonymous bundles on these terms?"));
+    let yes = choose("Share anonymous match data?", &format!("{PRIVACY}\n\nShare anonymous match data on these terms?"), &["Share", "Don't share"]) == Some(0);
     if yes {
         st.consent = true;
         let _ = st.save();
@@ -226,14 +226,20 @@ fn ensure_consent() -> bool {
     yes
 }
 
-pub fn confirm(title: &str, text: &str) -> bool {
-    rfd::MessageDialog::new()
-        .set_title(title)
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::YesNo)
-        .set_level(rfd::MessageLevel::Info)
-        .show()
-        == rfd::MessageDialogResult::Yes
+/// A dialog with up to three labelled buttons; returns the index of the one clicked (None if
+/// closed). Labels must differ.
+pub fn choose(title: &str, text: &str, buttons: &[&str]) -> Option<usize> {
+    let b = match buttons {
+        [a] => rfd::MessageButtons::OkCustom(a.to_string()),
+        [a, b] => rfd::MessageButtons::OkCancelCustom(a.to_string(), b.to_string()),
+        [a, b, c] => rfd::MessageButtons::YesNoCancelCustom(a.to_string(), b.to_string(), c.to_string()),
+        _ => panic!("1 to 3 buttons"),
+    };
+    let r = rfd::MessageDialog::new().set_title(title).set_description(text).set_buttons(b).set_level(rfd::MessageLevel::Info).show();
+    match r {
+        rfd::MessageDialogResult::Custom(label) => buttons.iter().position(|b| *b == label),
+        _ => None,
+    }
 }
 
 pub fn info(title: &str, text: &str) {
@@ -380,7 +386,7 @@ fn update_step(manual: bool, ui: &EventLoopProxy<Ui>) -> Option<String> {
         return None;
     };
     let install = st.auto_update
-        || (manual && confirm("Update vrf-share?", &format!("Version {} is available (you have {}). Install it now?", rel.version, update::current())));
+        || (manual && choose("vrf-share", &format!("vrf-share {} is available (you have {}).", rel.version, update::current()), &["Update now", "Later"]) == Some(0));
     if !install {
         return Some(format!("Update {} available", rel.version));
     }

@@ -3670,6 +3670,7 @@ dependencies = [
  "vrf-share-bundle",
  "vrf-share-client",
  "vrf-share-core",
+ "vrf-share-winres",
 ]
 
 [[package]]
@@ -3748,9 +3749,14 @@ dependencies = [
  "tray-icon",
  "vrf-share-client",
  "vrf-share-core",
+ "vrf-share-winres",
  "windows-sys 0.61.2",
  "winreg",
 ]
+
+[[package]]
+name = "vrf-share-winres"
+version = "0.1.0"
 
 [[package]]
 name = "vrf-transform"

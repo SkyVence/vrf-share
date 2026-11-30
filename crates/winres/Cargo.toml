@@ -1,0 +1,9 @@
+[package]
+name = "vrf-share-winres"
+description = "Windows resources for the vrf-share exes (manifest, icon, version info) and the app icon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

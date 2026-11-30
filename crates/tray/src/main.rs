@@ -12,8 +12,6 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
-mod icon;
-#[cfg(windows)]
 mod install;
 
 #[cfg(windows)]
@@ -42,33 +40,29 @@ fn main() {
 #[cfg(windows)]
 fn first_run() -> anyhow::Result<()> {
     let version = vrf_share_client::update::current();
-    let text = if install::is_installed() {
-        format!(
-            "vrf-share is already installed. Install this copy (version {version}) over it?\n\n\
-             Yes: install it.  No: open the installed vrf-share.  Cancel: run this copy without installing."
-        )
-    } else {
-        format!(
-            "Install vrf-share {version} for this Windows user?\n\nIt goes in your user folder (no admin rights), \
-             adds a Start menu entry and starts with Windows. Uninstall it from Settings > Apps.\n\n\
-             Yes: install.  No: run it from here without installing.  Cancel: quit."
-        )
-    };
-    let answer = rfd::MessageDialog::new()
-        .set_title("vrf-share")
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::YesNoCancel)
-        .set_level(rfd::MessageLevel::Info)
-        .show();
-    let installed = install::is_installed();
-    match answer {
-        rfd::MessageDialogResult::Yes => install_and_launch(false),
-        rfd::MessageDialogResult::No if installed => {
-            std::process::Command::new(install::install_dir()?.join("vrf-share-tray.exe")).spawn()?;
-            Ok(())
-        }
-        rfd::MessageDialogResult::No => app::run(),
-        rfd::MessageDialogResult::Cancel if installed => app::run(),
+    if install::is_installed() {
+        let text = format!(
+            "vrf-share is already installed on this computer.\n\nInstall this copy (version {version}) over it, \
+             or open the one that is installed?"
+        );
+        return match app::choose("vrf-share", &text, &["Install this copy", "Open installed", "Run this copy"]) {
+            Some(0) => install_and_launch(false),
+            Some(1) => {
+                std::process::Command::new(install::install_dir()?.join("vrf-share-tray.exe")).spawn()?;
+                Ok(())
+            }
+            Some(2) => app::run(),
+            _ => Ok(()),
+        };
+    }
+    let text = format!(
+        "Install vrf-share {version} for this Windows user?\n\n\
+         It goes in your user folder (no admin rights needed), adds a Start menu entry, starts with \
+         Windows and adds the vrf-share command to your PATH. You can uninstall it from Settings > Apps."
+    );
+    match app::choose("vrf-share", &text, &["Install", "Run without installing", "Cancel"]) {
+        Some(0) => install_and_launch(false),
+        Some(1) => app::run(),
         _ => Ok(()),
     }
 }
@@ -80,7 +74,8 @@ fn install_and_launch(quiet: bool) -> anyhow::Result<()> {
     if !quiet {
         app::info(
             "vrf-share",
-            "vrf-share is installed. Its icon is in the notification area (click ^ next to the clock if you don't see it).",
+            "vrf-share is installed.\n\nIts icon is in the notification area (click ^ next to the clock if you \
+             don't see it). The vrf-share command works in terminals opened from now on.",
         );
     }
     Ok(())
@@ -90,24 +85,26 @@ fn install_and_launch(quiet: bool) -> anyhow::Result<()> {
 fn uninstall(quiet: bool) -> anyhow::Result<()> {
     let mut choice = install::UninstallChoice { delete_local: false, delete_shared: false };
     if !quiet {
-        if !app::confirm("Uninstall vrf-share?", "Remove vrf-share from this computer?") {
+        if app::choose("Uninstall vrf-share", "Remove vrf-share from this computer?", &["Uninstall", "Cancel"]) != Some(0) {
             return Ok(());
         }
         let st = vrf_share_client::State::load();
         let shared = st.shared_count();
         if st.token.is_some() && shared > 0 {
-            choice.delete_shared = app::confirm(
-                "Shared matches",
+            choice.delete_shared = app::choose(
+                "Uninstall vrf-share",
                 &format!(
                     "You shared {shared} matches. Delete them from the server too?\n\n\
-                     No keeps them for model training (they hold no names or ids)."
+                     Keeping them helps model training; they hold no names or ids."
                 ),
-            );
+                &["Delete them", "Keep them"],
+            ) == Some(0);
         }
-        choice.delete_local = app::confirm(
-            "Settings and reports",
+        choice.delete_local = app::choose(
+            "Uninstall vrf-share",
             "Also delete your vrf-share settings and the match reports saved on this computer?",
-        );
+            &["Delete", "Keep"],
+        ) == Some(0);
     }
     install::uninstall(&choice)?;
     if !quiet {
