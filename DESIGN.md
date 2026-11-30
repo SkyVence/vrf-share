@@ -1,6 +1,6 @@
 # vrf-share — design
 
-Status: design, 2026-11-30. Nothing built yet.
+Status: design, 2026-11-30. Spike done (§6); nothing else built yet.
 
 vrf-share reads VALORANT replay files (`.vrf`) that a player has already downloaded and does two things:
 
@@ -72,9 +72,9 @@ vrf-share status                   uploads done, queued and rejected
 vrf-share forget                   delete everything this install uploaded (server-side)
 ```
 
-The report needs to know which player is "me". Use the replay's owner if vrfkit exposes it.
-Otherwise the player picks their agent once, and the CLI remembers their account ID **in a local
-config file only**.
+The report needs to know which player is "me". The replay can't tell us: it is recorded on the
+server and carries every player's owner-only data (spike, §6). So the player picks their agent
+once, and the CLI remembers their account ID **in a local config file only**.
 
 ### 2.3 report
 
@@ -149,8 +149,10 @@ are world units as vrfkit types them.
 | `economy` | round, pid, credits at buy end, loadout value, weapon, armor |
 | `health` | round, tick, pid, hp, armor (on change only) |
 
-Never included: account IDs (raw, or hashed with any stable key), profile names, match ID, party information, skins,
-sprays, charms, title cards, chat, timestamps, region or server.
+Never included: account IDs (raw, or hashed with any stable key), profile names, match ID, party
+information, skins, sprays, charms, title cards, chat, timestamps, region or server. The replay
+**file name is the match ID** (and so is the header's friendly name), so neither ever goes into a
+bundle or a request. The header's `timestamp_ticks` is the recording date, so it's dropped as well.
 
 A column is only filled where vrfkit types it reliably. Missing or untyped values are null, never
 guessed. Movement stays at 128 Hz unless the size check (§5, step 1) says otherwise.
@@ -178,3 +180,42 @@ guessed. Movement stays at 128 Hz unless the size check (§5, step 1) says other
 3. `report`.
 4. server + `upload` + `forget`, then the release workflow with secrets, attestations and signing.
 5. tray.
+
+## 6. Spike results (2026-11-30)
+
+vrfkit v0.7.0 (`fb63d54`), built with stable Rust 1.98 (the pinned 1.86 isn't needed), on three of
+the maintainer's replays: two on build 13.06 (23 and 37 min) and one on 13.10 (30 min, Sunset).
+
+- **Speed:** `vrfkit export` takes about 1 s per replay and about 70 MB of RAM.
+- **Movement:** all 10 players are present, with position, yaw, pitch and velocity on vrfkit's
+  128 Hz tick. That's about 112 rows per second per player once gaps are counted, and 34 % of rows
+  repeat the previous position. `MainIdentityTimeline` links 1.82 M of 1.96 M rows to a player body.
+  The other 63 movement "characters" are clones, decoys and similar; they're out of v1.
+- **Size:** full vrfkit movement for a 30-minute match is 20.6 MB of Parquet, and all tables
+  together come to 34 MB. With only the listed columns, repeated rows dropped and float32 values,
+  a bundle should be about 10 MB. **Keep 128 Hz.**
+- **Events on 13.10:** 19 round starts, 150 character deaths, 15 plants, 4 defuses, 1 explosion,
+  77 phase observations. The block check passed.
+- **What the field tables have** (rows in the 13.10 replay):
+  - Damage: `MulticastNotifyDamage_{Point,Base}`, 1,402 events. They carry `DamageTaken`,
+    `bDamageKilledTarget`, `KillCreditPlayerState`, `DamagerPlayerState`, `EquippableUsed`,
+    `DamagedBone`, impact location and wall penetration. That is enough for kills (killer, victim,
+    weapon, headshot) and damage.
+  - Casts: `AbilityCastsThisRound`, 1,104 snapshots. They carry slot, cast time, `CastLocation` and
+    **`EffectLocations`, the landing points**, which the VOD pipeline can only estimate.
+  - Economy: `Money` (943 rows), `StartOfRoundMoney` and `TotalMoneyGranted`; held weapon from
+    `AresInventory.NewCurrentEquippable` (4.7 k rows).
+  - Map zone: `CalloutRegionTrackingComponent.CurrentRegion` (2 k rows), useful for the report.
+- **Identifying data in the file:**
+  - `subject` (account ID) on every player.
+  - `ProfileName` (12 distinct strings).
+  - `playerLoadouts` (skins, sprays, charms, 240 kB of JSON) and `PersonalizationComponent`.
+  - `TrackedRewards` (battle-pass names).
+  - Header: friendly name = file name = match ID, and the recording date.
+  - The listed-fields rule in §1 drops all of these by construction.
+- **Owner:** `OwnerExclusivePlayerInfo` appears on 20 actors (all players), so the replay doesn't
+  say who downloaded it.
+
+Still open: whether two players' replays of the same match are byte-identical (the server would then
+catch the second copy for free); the Demos folder on a real install; vrfkit support for builds after
+13.10.
