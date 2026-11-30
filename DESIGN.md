@@ -1,0 +1,173 @@
+# vrf-share — design
+
+Status: design, 2026-11-30. Nothing built yet.
+
+vrf-share reads VALORANT replay files (`.vrf`) that a player has already downloaded and does two things:
+
+1. **Report:** builds a match report for the player, on their own PC. Nobody else sees it.
+2. **Share (opt-in):** uploads an anonymous gameplay bundle (movement, kills, abilities, …) to train
+   position and duel models.
+
+It reads files on disk and nothing else. It never touches the game process, its memory or its
+network traffic, and it doesn't need the game to be running. Parsing uses
+[vrfkit](https://github.com/yakisoba0728/vrfkit) (Apache-2.0), pinned to a release tag.
+
+Not affiliated with or endorsed by Riot Games.
+
+## 1. Principles
+
+- **Nothing identifying leaves the PC.** Upload bundles carry no account IDs, not even hashed ones,
+  and no names, match ID, skins, dates or free text. Players are numbered 0–9 within each match.
+- **Fields are listed, not filtered.** The uploader builds its tables from a fixed list of fields.
+  Anything vrfkit adds later is left out until someone adds it to the list on purpose.
+- **What you see is what's sent.** `vrf-share export` writes the exact bundle to a folder so anyone
+  can open it before uploading.
+- **Reports are made locally.** The player's report is made on their PC from the full parse, so it
+  can name them and their teammates. None of it is uploaded, and the server never makes reports.
+- **Uploads are opt-in.** The first upload asks for consent, and each install can delete everything
+  it has uploaded.
+
+## 2. Components
+
+```
+vrf-share/                     (public, Apache-2.0)
+├─ crates/core     library: find → parse → match model → bundle / report
+├─ crates/cli      `vrf-share` binary
+├─ crates/report   static HTML report (one file, no network)
+├─ crates/server   upload API (axum + SQLite + file store), hosted by the maintainer
+└─ crates/tray     phase 3: folder watcher, consent screen, queue, self-update
+```
+
+Build order: **CLI (core, report, export) → API (server, upload) → tray.**
+
+### 2.1 core
+
+1. **Find** replays: `%LOCALAPPDATA%\VALORANT\Saved\Demos\*.vrf` by default, or any path given.
+   Confirm the folder on a real install.
+2. **Parse** with vrfkit's `ReplayReader`. If the game build isn't supported, report it clearly and
+   tell the player to update.
+3. **Match model:** an internal, fully identified view of the match: players with their real
+   account ID and display name, rounds, movement, kills, casts, utility objects and economy. The
+   report uses this view. It is never uploaded.
+4. **Anonymise:** build a `Bundle` from the match model, keeping only the fields listed in §3.
+   Account IDs become slots 0–9 (team, then a random order per bundle).
+5. **Fingerprint:** SHA-256 over facts that are the same in every copy of a match: map, game build,
+   number of rounds, each round's start tick, and the tick and rounded position of every death. Used
+   only to detect duplicate uploads. It can't be turned back into a match ID.
+   *To verify: do two players' replays of the same match decode to identical facts?*
+
+### 2.2 cli
+
+```
+vrf-share scan                     list replays: map, build, supported?, already shared?
+vrf-share report [REPLAY]          write report.html for the latest (or given) replay, open it
+vrf-share export REPLAY -o DIR     write the upload bundle locally, for inspection
+vrf-share upload [REPLAY|--all]    release builds only; asks for consent the first time
+vrf-share status                   uploads done, queued and rejected
+vrf-share forget                   delete everything this install uploaded (server-side)
+```
+
+The report needs to know which player is "me". Use the replay's owner if vrfkit exposes it.
+Otherwise the player picks their agent once, and the CLI remembers their account ID **in a local
+config file only**.
+
+### 2.3 report
+
+A single self-contained `report.html` (inline CSS, JS and SVG, no network requests), made by static
+analysis of the match model:
+
+- Per-round minimap: the player's path, their deaths and kills, and teammates and enemies as
+  faint trails.
+- Heatmaps of time spent per map zone, by side.
+- Duels: who won, distance, who saw whom first (from yaw), whether the player had support.
+- Utility: casts per round, where they landed, unused utility at death.
+- Economy: buys, saves, value lost at death.
+
+The report contains no ML model and no data from other matches, so it ships with the open-source
+tool as-is.
+
+### 2.4 server (API)
+
+Hosted by the maintainer. The code is public; the endpoint and key aren't.
+
+```
+POST   /v1/register          → { install_id, token }      (random; no personal data)
+POST   /v1/uploads           { fingerprint, sizes, versions } → 201 upload_id | 409 duplicate
+PUT    /v1/uploads/{id}      bundle (tar of Parquet + manifest), size-capped
+DELETE /v1/me                deletes every bundle from this install
+GET    /v1/health            minimum supported client and game build
+```
+
+Server-side checks on every bundle:
+
+- The schema matches §3 exactly. Any unknown table or column means reject.
+- The data is physically possible: 10 players, speeds a player can actually reach, round times in
+  range, positions inside the map's bounds.
+- Duplicates (same fingerprint): keep the first copy and cross-check later copies against it. A
+  mismatch flags both copies.
+- Rate limits per token and per IP. No logs of IPs beyond what rate limiting needs.
+
+Storage stays outside every git repo, as the project's data rules require.
+
+### 2.5 Release builds and the API key
+
+- `VRF_SHARE_ENDPOINT` and `VRF_SHARE_CLIENT_KEY` come in through `option_env!` at compile time,
+  only in the GitHub Actions release workflow (repo secrets). Builds from source have upload
+  disabled; `report` and `export` work everywhere.
+- **Limit:** a key in a public binary can be extracted. It stops casual misuse; it isn't
+  authentication. The server-side checks in §2.4 are the real defence against bad data.
+- **Provenance:**
+  - GitHub artifact attestations prove each binary was built from a tagged commit.
+  - Windows binaries are code-signed (SignPath or Azure Trusted Signing), so strangers don't hit
+    an "unknown publisher" wall.
+- **Updates:** compare against the latest GitHub release and the server's minimum supported build.
+  Every game patch needs a vrfkit bump and a new release, because vrfkit rejects builds it hasn't
+  verified.
+
+## 3. Bundle format v1
+
+`bundle.tar` = `manifest.json` + Parquet tables (zstd). Ticks are vrfkit's 128 Hz round ticks. Units
+are world units as vrfkit types them.
+
+| Table | Columns |
+|---|---|
+| `manifest.json` | format version, map, mode, game build, vrfkit rev, client version, rounds, row counts, content hash, fingerprint |
+| `players` | slot, team, agent |
+| `rounds` | round, start tick, phase changes, winner team, end reason, attacking team |
+| `movement` | round, tick, slot, x, y, z, yaw, pitch, alive |
+| `kills` | round, tick, killer slot, victim slot, assister slots, weapon/ability, killer and victim position, headshot |
+| `damage` | round, tick, attacker slot, victim slot, amount, location hit (if typed) |
+| `casts` | round, tick, slot, ability slot, cast location |
+| `utility` | round, tick, object id, class name, owner slot, x, y, z |
+| `spike` | round, tick, event (pickup / drop / plant / defuse / explode), slot, x, y, z |
+| `economy` | round, slot, credits at buy end, loadout value, weapon, armor |
+| `health` | round, tick, slot, hp, armor (on change only) |
+
+Never included: account IDs (raw or hashed), profile names, match ID, party information, skins,
+sprays, charms, title cards, chat, timestamps, region or server.
+
+A column is only filled where vrfkit types it reliably. Missing or untyped values are null, never
+guessed. Movement stays at 128 Hz unless the size check (§5, step 1) says otherwise.
+
+## 4. Legal and privacy notes (not legal advice)
+
+- The uploader consents. The other nine players in the replay don't, which is why the bundle
+  carries no identifiers of any kind, rather than hashed IDs, which still count as personal data
+  under GDPR.
+- Consent screen and privacy page: what is collected, why (model training), that nothing is ever
+  published, and how to delete it (`forget`).
+- Check Riot's developer and community-tool policies before a public launch. Reading local
+  files is fine; memory readers and anything near Vanguard stay out of scope.
+- Check the licence of every bundled dependency before a release (vrfkit Apache-2.0, `oozextract`,
+  `zstd`).
+
+## 5. First steps
+
+1. **Spike:** build vrfkit v0.7.0 and parse one current-patch replay. Confirm movement, kills,
+   casts, utility and economy are typed; measure the bundle size at 128 Hz; find whether the
+   replay's owner is identifiable.
+2. core + `export` + the field list, with tests on a fixture replay (kept out of git if it is
+   real data).
+3. `report`.
+4. server + `upload` + `forget`, then the release workflow with secrets, attestations and signing.
+5. tray.
