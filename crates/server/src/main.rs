@@ -9,6 +9,8 @@
 //!   VRF_SHARE_MAX_BUNDLE_MB  largest accepted bundle (default 64)
 //!   VRF_SHARE_QUEUES       queues accepted, comma-separated (default `competitive`)
 //!
+//! `vrf-share-server healthcheck` exits 0 when the running server answers /v1/health.
+//!
 //! Endpoints: see DESIGN.md §2.4. `GET /v1/stats` and `GET /` are public.
 
 mod db;
@@ -230,8 +232,45 @@ async fn stats_page() -> impl IntoResponse {
     Html(include_str!("stats.html"))
 }
 
+/// `vrf-share-server healthcheck`: GET /v1/health on the bind address and exit 0 on 200.
+/// Used by the container's HEALTHCHECK (the image has no shell or curl).
+fn healthcheck() -> ! {
+    use std::io::{Read, Write};
+    let bind = std::env::var("VRF_SHARE_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let port = bind.rsplit(':').next().unwrap_or("8080");
+    let ok = (|| -> std::io::Result<bool> {
+        let mut s = std::net::TcpStream::connect(format!("127.0.0.1:{port}"))?;
+        s.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
+        s.write_all(b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut head = [0u8; 12];
+        s.read_exact(&mut head)?;
+        Ok(head.starts_with(b"HTTP/1.1 200"))
+    })()
+    .unwrap_or(false);
+    std::process::exit(if ok { 0 } else { 1 });
+}
+
+/// Ctrl-C or SIGTERM (what `docker stop` and systemd send).
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = ctrl_c => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = ctrl_c.await;
+    tracing::info!("shutting down");
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        healthcheck();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
@@ -272,9 +311,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("listening on {bind}");
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
 }

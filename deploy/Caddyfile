@@ -1,7 +1,8 @@
-# Replace the host name. Caddy gets the TLS certificate itself.
-vrf-share.example.com {
+# The host name comes from VRF_SHARE_DOMAIN (deploy/.env). Caddy gets the TLS certificate itself.
+{$VRF_SHARE_DOMAIN} {
     request_body {
         max_size 64MB
     }
-    reverse_proxy 127.0.0.1:8080
+    encode zstd gzip
+    reverse_proxy server:8080
 }

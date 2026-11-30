@@ -5,3 +5,6 @@
 /data/
 *.tar
 report*.html
+
+# Server secrets
+deploy/.env

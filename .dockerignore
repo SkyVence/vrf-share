@@ -1,0 +1,9 @@
+# Keep the build context small, and never send player data into an image.
+target/
+data/
+out/
+**/*.vrf
+**/*.tar
+**/report*.html
+.git/
+.github/

@@ -1,14 +1,27 @@
 # Running the server
 
-The server is one binary with an SQLite file and a folder of bundles. Put a TLS proxy in front.
+The server is one binary with an SQLite file and a folder of bundles. It ships as a small
+container image (static binary on distroless, about 23 MB, runs as a non-root user), deployed
+with Docker Compose behind Caddy, which handles HTTPS.
 
 ```
-VRF_SHARE_DATA_DIR=/var/lib/vrf-share \
-VRF_SHARE_CLIENT_KEY=<same value as the GitHub secret> \
-VRF_SHARE_BIND=127.0.0.1:8080 \
-VRF_SHARE_TRUST_PROXY=1 \
-vrf-share-server
+git clone https://github.com/SkyVence/vrf-share && cd vrf-share
+cp deploy/.env.example deploy/.env      # set VRF_SHARE_DOMAIN and VRF_SHARE_CLIENT_KEY
+docker compose -f deploy/compose.yaml up -d --build
 ```
+
+Or use the published image instead of building: set `image: ghcr.io/skyvence/vrf-share-server:latest`
+in `deploy/compose.yaml` and drop the `build:` block (`docker login ghcr.io` first while the
+repository is private). Release tags push `:<version>` and `:latest`.
+
+- Data is in the `vrf-share_data` volume (`/data` in the container): back it up, e.g.
+  `docker run --rm -v vrf-share_data:/d -v "$PWD":/b alpine tar czf /b/vrf-share-data.tgz -C /d .`
+- Logs: `docker compose -f deploy/compose.yaml logs -f server`. Update: `git pull` and the same
+  `up -d --build` (or `pull` + `up -d` with the published image).
+- Only Caddy is published (ports 80/443); the API container is on an internal network, has a
+  read-only filesystem, no capabilities, and a health check (`vrf-share-server healthcheck`).
+- Without Docker: `cargo build --release -p vrf-share-server` and run the binary with the
+  variables below behind any TLS proxy.
 
 | Variable | Default | |
 |---|---|---|
@@ -19,8 +32,8 @@ vrf-share-server
 | `VRF_SHARE_MAX_BUNDLE_MB` | `64` | A 40-minute match is about 15 MB. |
 | `VRF_SHARE_QUEUES` | `competitive` | Queues accepted (`competitive`, `unrated`, `other`), comma-separated. |
 
-`deploy/` has a systemd unit and a Caddy site. Generate a client key with
-`openssl rand -hex 24`.
+In the container `VRF_SHARE_DATA_DIR=/data` and `VRF_SHARE_BIND=0.0.0.0:8080` are preset, and
+the compose file sets `VRF_SHARE_TRUST_PROXY=1`. Generate a client key with `openssl rand -hex 24`.
 
 ## Endpoints
 

@@ -12,6 +12,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  packages: write
 
 jobs:
   build:
@@ -54,20 +55,35 @@ jobs:
           name: ${{ matrix.target }}
           path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
 
-  server:
+  # The server ships as a container image: ghcr.io/<owner>/vrf-share-server:<version> and :latest.
+  server-image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --locked -p vrf-share-server
-      - run: cp target/release/vrf-share-server vrf-share-server-${{ github.ref_name }}-x86_64-linux
-      - uses: actions/upload-artifact@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          name: server
-          path: vrf-share-server-${{ github.ref_name }}-x86_64-linux
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/vrf-share-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   publish:
-    needs: [build, server]
+    needs: [build, server-image]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
