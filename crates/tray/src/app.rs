@@ -1,7 +1,7 @@
 //! Tray menu (UI thread) + a worker thread that scans the replay folder, shares, makes reports
 //! and checks for updates. The worker never touches the UI directly: it sends `Ui` events.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime};
 
@@ -273,7 +273,7 @@ fn replays() -> Result<Vec<PathBuf>> {
     Ok(core::find_replays(&dir)?)
 }
 
-fn settled(p: &PathBuf) -> bool {
+fn settled(p: &Path) -> bool {
     p.metadata()
         .and_then(|m| m.modified())
         .map(|t| SystemTime::now().duration_since(t).unwrap_or_default() >= SETTLE)
