@@ -52,7 +52,7 @@ jobs:
           subject-path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target }}
+          name: client-${{ matrix.target }}
           path: vrf-share-${{ github.ref_name }}-${{ matrix.target }}.zip
 
   # The server ships as a container image: ghcr.io/<owner>/vrf-share-server:<version> and :latest.
@@ -86,8 +86,10 @@ jobs:
     needs: [build, server-image]
     runs-on: ubuntu-latest
     steps:
+      # Only the client zips: build-push-action also uploads a *.dockerbuild record artifact.
       - uses: actions/download-artifact@v4
         with:
+          pattern: client-*
           merge-multiple: true
       - name: Checksums
         run: sha256sum vrf-share* > SHA256SUMS.txt
