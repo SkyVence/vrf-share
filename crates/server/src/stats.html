@@ -31,7 +31,7 @@ a{color:var(--bar)}
 <body>
 <main>
 <h1>vrf-share</h1>
-<p class="sub">Aggregate statistics from anonymous VALORANT replay bundles shared by players. Raw data: <a href="/v1/stats">/v1/stats</a> (JSON).</p>
+<p class="sub">Aggregate statistics from anonymous VALORANT replay bundles shared by players. Raw data: <a id="raw" href="v1/stats">/v1/stats</a> (JSON).</p>
 <section class="card"><div class="grid" id="totals"></div></section>
 <section class="card"><h2>Agents</h2><div class="scroll"><table id="agents"></table></div></section>
 <div class="cols">
@@ -46,6 +46,9 @@ a{color:var(--bar)}
 No player, account or match can be identified from these numbers or from the shared bundles.</footer>
 </main>
 <script>
+// Works at the domain root and under a path prefix (e.g. example.com/vrf-share, with or without the slash).
+const api = location.pathname.replace(/\/+$/, '') + '/v1/stats';
+document.getElementById('raw').href = api;
 const pct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
 const num = v => v == null ? '–' : Number(v).toLocaleString();
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -54,7 +57,7 @@ function table(id, head, rows) {
   document.getElementById(id).innerHTML = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' +
     (rows.length ? rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') : `<tr><td colspan="${head.length}">No data yet.</td></tr>`);
 }
-fetch('/v1/stats').then(r => r.json()).then(s => {
+fetch(api).then(r => r.json()).then(s => {
   const t = [
     [num(s.matches), 'matches'], [num(s.rounds), 'rounds'], [num(s.hours_of_play), 'hours of play'],
     [num(s.kills), 'kills'], [pct(s.headshot_kill_rate), 'headshot kills'], [pct(s.attacker_round_win_rate), 'rounds won by attackers'],

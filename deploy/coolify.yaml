@@ -1,0 +1,32 @@
+# vrf-share server on Coolify (Docker Compose build pack). Coolify's own proxy (Traefik) does
+# TLS and routing, so there is no Caddy here and no published port. See docs/SERVER.md#coolify.
+#   Docker Compose Location: /deploy/coolify.yaml
+#   Domain for "server":     https://<your domain>:8080   (":8080" = the container port)
+#   Environment:             VRF_SHARE_CLIENT_KEY (same value as the release secret)
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      VRF_SHARE_CLIENT_KEY: ${VRF_SHARE_CLIENT_KEY:?}
+      VRF_SHARE_TRUST_PROXY: "1"
+      VRF_SHARE_QUEUES: ${VRF_SHARE_QUEUES:-competitive}
+      VRF_SHARE_MAX_BUNDLE_MB: ${VRF_SHARE_MAX_BUNDLE_MB:-64}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      # Named volume: starts with the image's /data (owned by the non-root user). A bind mount
+      # would be root-owned and the server could not write. Back it up: it is the training data.
+      - vrf-share-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    # Health check: the image's own HEALTHCHECK (`vrf-share-server healthcheck`). The image has
+    # no curl/wget, so leave Coolify's UI health check off.
+
+volumes:
+  vrf-share-data:

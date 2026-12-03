@@ -68,14 +68,29 @@ fn err(code: StatusCode, msg: impl Into<String>) -> ApiError {
 
 fn client_ip(app: &App, headers: &HeaderMap, peer: SocketAddr) -> String {
     if app.trust_proxy
-        && let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-        {
-            return ip.trim().to_string();
-        }
+        && let Some(ip) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(forwarded_ip)
+    {
+        return ip.to_string();
+    }
     peer.ip().to_string()
+}
+
+/// The address our own proxy saw: the last `X-Forwarded-For` entry. Earlier entries come from the
+/// client and can be forged (Traefik, which Coolify uses, appends to whatever the client sent).
+fn forwarded_ip(xff: &str) -> Option<&str> {
+    xff.rsplit(',').map(str::trim).find(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn forwarded_ip_takes_the_proxy_entry() {
+        use super::forwarded_ip;
+        assert_eq!(forwarded_ip("203.0.113.9"), Some("203.0.113.9"));
+        assert_eq!(forwarded_ip("1.2.3.4, 203.0.113.9"), Some("203.0.113.9"));
+        assert_eq!(forwarded_ip("1.2.3.4,203.0.113.9 , "), Some("203.0.113.9"));
+        assert_eq!(forwarded_ip(" "), None);
+    }
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {

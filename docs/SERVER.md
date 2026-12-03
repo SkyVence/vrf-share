@@ -23,12 +23,40 @@ repository is private). Release tags push `:<version>` and `:latest`.
 - Without Docker: `cargo build --release -p vrf-share-server` and run the binary with the
   variables below behind any TLS proxy.
 
+## Coolify
+
+Coolify runs its own proxy (Traefik) with HTTPS, so use `deploy/coolify.yaml` (no Caddy, no
+published ports) instead of `deploy/compose.yaml`:
+
+1. New resource → your Git repository (a private repo needs Coolify's GitHub App or a deploy
+   key) → build pack **Docker Compose**, branch `main`, Docker Compose Location
+   `/deploy/coolify.yaml`.
+2. Domain of the `server` service: `https://vrf-share.example.com:8080`. The `:8080` is the
+   container port Coolify routes to; the public URL stays on 443. Point the DNS record at the
+   Coolify server first so Let's Encrypt works.
+3. Environment: set `VRF_SHARE_CLIENT_KEY` (`openssl rand -hex 24`). It must equal the
+   `VRF_SHARE_CLIENT_KEY` repository secret, and `VRF_SHARE_ENDPOINT` must be
+   `https://vrf-share.example.com` (no port, no trailing slash).
+4. Deploy. The container is healthy once `/v1/health` answers; check
+   `https://vrf-share.example.com/v1/health` from outside.
+
+Leave Coolify's own health check off: it runs `curl`/`wget` in the container, which the
+distroless image doesn't have. The image's `HEALTHCHECK` covers it. Data is in the
+`vrf-share-data` volume (Coolify prefixes it with the resource id; see Persistent Storage);
+back it up with Coolify's volume backups or the `docker run … tar` line above. Don't replace it
+with a bind mount: the server runs as uid 65532 and a new host directory is owned by root.
+
+If Cloudflare proxies the domain (orange cloud), the last `X-Forwarded-For` entry is a
+Cloudflare address and rate limits become shared per Cloudflare edge; use DNS-only, or keep
+it in mind. Uploads are up to 64 MB in one request, so keep any proxy timeout or body limit
+above that (Cloudflare's free plan allows 100 MB).
+
 | Variable | Default | |
 |---|---|---|
 | `VRF_SHARE_DATA_DIR` | `./data` | SQLite + `bundles/<id>.tar`. Back it up; never put it in a git repo. |
 | `VRF_SHARE_CLIENT_KEY` | (required) | Must match the release secret. Rotating it locks out older releases. |
 | `VRF_SHARE_BIND` | `127.0.0.1:8080` | |
-| `VRF_SHARE_TRUST_PROXY` | off | `1` = rate-limit by `X-Forwarded-For` (only behind your own proxy). |
+| `VRF_SHARE_TRUST_PROXY` | off | `1` = rate-limit by the last `X-Forwarded-For` entry (only behind your own proxy). |
 | `VRF_SHARE_MAX_BUNDLE_MB` | `64` | A 40-minute match is about 15 MB. |
 | `VRF_SHARE_QUEUES` | `competitive` | Queues accepted (`competitive`, `unrated`, `other`), comma-separated. |
 
