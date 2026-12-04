@@ -8,9 +8,12 @@
 # Choice: the newest vrfkit tag, unless vrfkit's main branch already supports a newer game build
 # than that tag; then the exact main commit (a `rev` pin), so players aren't left waiting days
 # for the tag. A later run moves the pin back to a tag once one covers the same builds.
-# Commits on main that add no game build are ignored.
+# Commits on main that add no game build are ignored. Builds our own patches add
+# (patches/vrfkit) count as supported, so a patched build only moves to a vrfkit tag that has it.
+# After moving the pin it re-applies the patches and drops those vrfkit now contains.
 #
-# Writes changed, pin, builds, from_builds, version and branch to $GITHUB_OUTPUT when set.
+# Writes changed, pin, builds, from_builds, version, branch and patches to $GITHUB_OUTPUT when
+# set. patches is "ok", or "conflict" when a patch no longer applies (the PR then needs a fix).
 set -euo pipefail
 
 REPO_URL=https://github.com/yakisoba0728/vrfkit
@@ -33,17 +36,28 @@ trap 'rm -rf "$src"' EXIT
 git clone -q --filter=blob:none --no-checkout "$REPO_URL" "$src"
 git -C "$src" fetch -q --tags origin
 
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+
 # Newest game build ("13.10") whose payload transform a vrfkit revision registers.
 newest_build() {
   git -C "$src" show "$1:$TRANSFORMS" \
     | grep -oE '^[[:space:]]+V[0-9]+ +V[0-9]+_[0-9]+ +"[0-9]+\.[0-9]+"' \
     | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1
 }
-newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 
 latest_tag=$(git -C "$src" tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
 main_sha=$(git -C "$src" rev-parse origin/main)
 cur_max=$(newest_build "$cur_ref")
+# Builds our patches add (the vendored, patched vrf-transform).
+vendored=vendor/vrfkit/vrf-transform/src/lib.rs
+if [ -f "$vendored" ]; then
+  patched_max=$(grep -oE '^[[:space:]]+V[0-9]+ +V[0-9]+_[0-9]+ +"[0-9]+\.[0-9]+"' "$vendored" \
+    | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
+  if newer "$patched_max" "$cur_max"; then
+    echo "patched: builds up to $patched_max"
+    cur_max=$patched_max
+  fi
+fi
 tag_max=$(newest_build "$latest_tag")
 main_max=$(newest_build "$main_sha")
 echo "pinned $cur_ref: builds up to $cur_max"
@@ -81,3 +95,4 @@ sed -i -E "s|^vrfkit *=.*|vrfkit = { git = \"$REPO_URL\", $ref, default-features
 sed -i -E "/^\[workspace\.package\]/,/^\[/ s|^version *= *\"[^\"]+\"|version = \"$next\"|" Cargo.toml
 cargo update -q -p vrfkit
 cargo update -q -w
+if scripts/vrfkit-patch.sh apply --prune; then out patches ok; else out patches conflict; fi

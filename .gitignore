@@ -8,3 +8,4 @@ report*.html
 
 # Server secrets
 deploy/.env
+/.vrfkit-work/

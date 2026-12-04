@@ -19,7 +19,8 @@ pub use bundle::Bundle;
 pub use extract::parse;
 
 /// vrfkit revision this build parses with: `vrfkit-v0.7.0` for a release tag, `vrfkit-<commit>`
-/// for a commit on vrfkit's main branch. Read from the workspace Cargo.toml by build.rs.
+/// for a commit on vrfkit's main branch, plus `-patched.<hash>` when patches/vrfkit applies
+/// patches on top. Made by build.rs.
 pub const PARSER: &str = concat!("vrfkit-", env!("VRF_SHARE_VRFKIT_PIN"));
 
 #[derive(Debug, thiserror::Error)]
@@ -193,6 +194,13 @@ mod tests {
     #[test]
     fn parser_names_the_vrfkit_pin() {
         let pin = PARSER.strip_prefix("vrfkit-").expect(PARSER);
+        let pin = match pin.split_once("-patched.") {
+            Some((pin, hash)) => {
+                assert!(hash.len() == 8 && hash.chars().all(|c| c.is_ascii_hexdigit()), "{PARSER}");
+                pin
+            }
+            None => pin,
+        };
         let tag = pin.strip_prefix('v').is_some_and(|v| v.split('.').all(|p| p.parse::<u32>().is_ok()));
         let commit = pin.len() == 12 && pin.chars().all(|c| c.is_ascii_hexdigit());
         assert!(tag || commit, "{PARSER}");

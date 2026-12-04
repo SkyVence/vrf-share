@@ -69,17 +69,24 @@ jobs:
           FROM: ${{ steps.bump.outputs.from_builds }}
           VERSION: ${{ steps.bump.outputs.version }}
           TESTS: ${{ steps.test.outcome }}
+          PATCHES: ${{ steps.bump.outputs.patches }}
           AUTO_MERGE: ${{ vars.VRFKIT_AUTO_MERGE }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git commit -qam "vrfkit $PIN: game builds up to $BUILDS; release v$VERSION"
+          git add -A
+          git commit -qm "vrfkit $PIN: game builds up to $BUILDS; release v$VERSION"
           git push -q -f origin "$BRANCH"
 
           if [ "$TESTS" = success ]; then checks="clippy and \`cargo test --workspace\` pass ([run]($RUN_URL))."
           else checks="**clippy or tests failed** ([run]($RUN_URL)); this needs a fix before merging."; fi
+          if [ "$PATCHES" = conflict ]; then
+            patches="**A patch in patches/vrfkit no longer applies.** Run \`scripts/vrfkit-patch.sh edit\`, fix or drop it, then \`save\` and push here."
+          else
+            patches="Patches in patches/vrfkit re-applied; any vrfkit now contains were dropped."
+          fi
           body=$(cat <<EOF
           vrfkit \`$PIN\` reads game builds up to **$BUILDS** (the current pin stops at $FROM).
 
@@ -87,6 +94,7 @@ jobs:
           clients, and installed copies update themselves.
 
           - Checks: $checks
+          - Patches: $patches
           - Not run here: the real-replay test, which needs a replay from the new patch:
             \`VRF_SHARE_TEST_REPLAY=… cargo test --release -p vrf-share-core --test real_replay\`
           - New agent or map this patch? Add it to \`crates/core/src/names.rs\`.
@@ -94,7 +102,7 @@ jobs:
           Opened by the vrfkit-bump workflow.
           EOF
           )
-          draft=false; [ "$TESTS" = success ] || draft=true
+          draft=false; [ "$TESTS" = success ] && [ "$PATCHES" != conflict ] || draft=true
           number=$(gh api "repos/$REPO/pulls" -f title="vrfkit $PIN: game builds up to $BUILDS" \
             -f head="$BRANCH" -f base=main -f body="$body" -F draft=$draft --jq .number)
           echo "Opened #$number"
@@ -106,7 +114,7 @@ jobs:
             gh api -X PATCH "repos/$REPO/pulls/$old" -f state=closed > /dev/null
           done
 
-          if [ "$AUTO_MERGE" = true ] && [ "$TESTS" = success ]; then
+          if [ "$AUTO_MERGE" = true ] && [ "$draft" = false ]; then
             gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash > /dev/null
             echo "merged=true" >> "$GITHUB_OUTPUT"
             echo "Merged #$number"

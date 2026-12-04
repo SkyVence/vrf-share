@@ -137,7 +137,8 @@ Storage stays outside every git repo, as the project's data rules require.
   Every game patch needs a vrfkit bump and a new release, because vrfkit rejects builds it hasn't
   verified. The `vrfkit-bump` workflow opens that PR when vrfkit supports a new build (a tag, or
   a main commit before the tag exists), and merging a version bump releases
-  (docs/RELEASING.md).
+  (docs/RELEASING.md). When a fix exists before vrfkit has it, `patches/vrfkit` carries it as a
+  versioned patch on the pin until vrfkit catches up.
 
 ## 3. Bundle format v1
 

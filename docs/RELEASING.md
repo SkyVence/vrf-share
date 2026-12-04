@@ -12,9 +12,13 @@
 ## After a game patch
 
 vrfkit rejects game builds it hasn't verified, so new replays fail to parse ("no payload
-transform is registered for replay branch …") until vrfkit supports the patch. vrfkit adds a
-build by emulating the game executable's replay reader, so the support has to come from vrfkit;
-vrf-share can't add it on its own.
+transform is registered for replay branch …") until vrfkit supports the patch. Two ways out:
+
+- **Wait for vrfkit.** The `vrfkit-bump` workflow below picks up its support and opens the PR.
+- **Patch it here** when a fix exists before vrfkit has it (for example in
+  [ValorantReplayParser](https://github.com/michel-giehl/ValorantReplayParser), which vrfkit
+  derives from): add a patch in `patches/vrfkit` (see its README), check it on a replay from the
+  new build, bump the version, merge. The bump workflow drops the patch once vrfkit has it.
 
 The `vrfkit-bump` workflow checks vrfkit every 3 hours (or run it from the Actions tab). When
 vrfkit supports a newer game build than the current pin, it opens a PR that:
@@ -29,8 +33,13 @@ Before merging, if you can, run the real-replay test on a replay from the new pa
 `VRF_SHARE_TEST_REPLAY=… cargo test --release -p vrf-share-core --test real_replay`. If a new
 agent or map shipped, add it to `crates/core/src/names.rs` (from valorant-api.com).
 
+Builds a patch in `patches/vrfkit` adds count as supported, so the workflow only replaces a
+patched build with a vrfkit tag that has it, and then drops the patch (`apply --prune`). If a
+patch no longer applies to the new pin, the PR is a draft and says so.
+
 `scripts/vrfkit-bump.sh --check` prints the same decision locally; without `--check` it edits
-`Cargo.toml` and `Cargo.lock`. `PARSER` follows the pin by itself (`crates/core/build.rs`).
+`Cargo.toml` and `Cargo.lock` and re-applies the patches. `PARSER` follows the pin and the
+patches by itself (`crates/core/build.rs`).
 
 Repository settings:
 

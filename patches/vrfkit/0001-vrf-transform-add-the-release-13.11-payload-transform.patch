@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: vrf-share <vrf-share@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:00:36 +0000
+Subject: [PATCH] vrf-transform: add the release-13.11 payload transform
+
+Seed addend 0x1a9ce28d, init offset +0x0d, steps swap, rotl 6, rotl 5,
+sub 4, rotl 3, swap; tail XOR 0x8d is the addend's low byte, as in every
+earlier build.
+
+Source: ValorantReplayParser (MIT) commit a8242541bdf6, "feat: 13.11
+transform", ValorantSeededTransform13_11.cs, recovered there from a 13.11
+replay by known plaintext. Its byte-path multipliers 0x1b0829, 0x2751b,
+0x3931 and 0x533 are 11^6, 11^5, 11^4 and 11^3, matching this registry's
+step keys 6, 5, 4 and 3.
+
+Checked in vrf-share on a 13.11 competitive replay (Sunset, 16 rounds):
+`vrfkit validate` passes with 0 diagnostic events and 0 skipped bits, and
+vrf-share's export matches the bundle checks (10 players, 127 kills).
+
+Drop this patch once vrfkit ships release-13.11 support.
+---
+ crates/vrf-transform/src/lib.rs | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/crates/vrf-transform/src/lib.rs b/crates/vrf-transform/src/lib.rs
+index 1396da5..4f88036 100644
+--- a/crates/vrf-transform/src/lib.rs
++++ b/crates/vrf-transform/src/lib.rs
+@@ -329,6 +329,7 @@ transforms! {
+     V1308 V13_08 "13.08" 0x3c17_a9fa -0x06: add 8, rev, rotl 6, sbox, rotr 4, sbox, sbox, rev;
+     V1309 V13_09 "13.09" 0x7e8c_b50f  0x0f: add 8, add 7, sbox, sub 5, swap, sub 3, sbox, rev;
+     V1310 V13_10 "13.10" 0x2c24_9eb3  0x33: sub 8, not, rotl 6, swap, xor 3, not, sub 1;
++    V1311 V13_11 "13.11" 0x1a9c_e28d  0x0d: swap, rotl 6, rotl 5, sub 4, rotl 3, swap;
+ }
+ 
+ #[cfg(test)]
