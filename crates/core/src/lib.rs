@@ -18,8 +18,9 @@ use vrf_share_bundle as bundle;
 pub use bundle::Bundle;
 pub use extract::parse;
 
-/// vrfkit release this build parses with. Keep in sync with the workspace Cargo.toml.
-pub const PARSER: &str = "vrfkit-v0.7.0";
+/// vrfkit revision this build parses with: `vrfkit-v0.7.0` for a release tag, `vrfkit-<commit>`
+/// for a commit on vrfkit's main branch. Read from the workspace Cargo.toml by build.rs.
+pub const PARSER: &str = concat!("vrfkit-", env!("VRF_SHARE_VRFKIT_PIN"));
 
 #[derive(Debug, thiserror::Error)]
 pub enum ParseError {
@@ -188,6 +189,14 @@ pub fn find_replays(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parser_names_the_vrfkit_pin() {
+        let pin = PARSER.strip_prefix("vrfkit-").expect(PARSER);
+        let tag = pin.strip_prefix('v').is_some_and(|v| v.split('.').all(|p| p.parse::<u32>().is_ok()));
+        let commit = pin.len() == 12 && pin.chars().all(|c| c.is_ascii_hexdigit());
+        assert!(tag || commit, "{PARSER}");
+    }
 
     fn with_rounds(m: &mut Match, red: usize, blue: usize) {
         m.rounds = (0..red + blue)

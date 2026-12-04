@@ -3,22 +3,45 @@
 1. **Secrets** (repository settings → Secrets → Actions):
    - `VRF_SHARE_ENDPOINT`: the server's public URL, e.g. `https://vrf-share.example.com`
    - `VRF_SHARE_CLIENT_KEY`: same value as the server's `VRF_SHARE_CLIENT_KEY`
-2. Bump `version` in the root `Cargo.toml`, commit, tag `vX.Y.Z`, push the tag. The `release`
-   workflow builds Windows, Linux and macOS clients with the endpoint compiled in, attests them
+2. Bump `version` in the root `Cargo.toml` and merge it to `main`. The `auto-release` workflow
+   tags `vX.Y.Z` and runs the `release` workflow, which builds Windows, Linux and macOS clients
+   with the endpoint compiled in, attests them
    (`gh attestation verify <zip> --repo <owner>/vrf-share`), builds the server, and publishes a
-   GitHub release with SHA256SUMS.
+   GitHub release with SHA256SUMS. Pushing a `vX.Y.Z` tag by hand still works too.
 
 ## After a game patch
 
-vrfkit rejects game builds it hasn't verified, so new replays fail to parse until vrfkit
-supports the patch:
+vrfkit rejects game builds it hasn't verified, so new replays fail to parse ("no payload
+transform is registered for replay branch …") until vrfkit supports the patch. vrfkit adds a
+build by emulating the game executable's replay reader, so the support has to come from vrfkit;
+vrf-share can't add it on its own.
 
-1. Bump the `vrfkit` tag in the root `Cargo.toml` and `PARSER` in `crates/core/src/lib.rs`.
-2. Run the real-replay test on a fresh replay from the new patch:
-   `VRF_SHARE_TEST_REPLAY=… cargo test --release -p vrf-share-core --test real_replay`
-3. Release.
+The `vrfkit-bump` workflow checks vrfkit every 3 hours (or run it from the Actions tab). When
+vrfkit supports a newer game build than the current pin, it opens a PR that:
 
-If a new agent or map shipped, add it to `crates/core/src/names.rs` (from valorant-api.com).
+- pins the newest vrfkit tag, or the exact vrfkit `main` commit when main supports a build that
+  no tag does yet (vrfkit tags have followed main by 2–8 days). A later run moves the pin back to
+  a tag once one covers the same builds;
+- bumps the patch version, so merging it releases (above);
+- reports whether clippy and the workspace tests passed. The PR is a draft if they failed.
+
+Before merging, if you can, run the real-replay test on a replay from the new patch:
+`VRF_SHARE_TEST_REPLAY=… cargo test --release -p vrf-share-core --test real_replay`. If a new
+agent or map shipped, add it to `crates/core/src/names.rs` (from valorant-api.com).
+
+`scripts/vrfkit-bump.sh --check` prints the same decision locally; without `--check` it edits
+`Cargo.toml` and `Cargo.lock`. `PARSER` follows the pin by itself (`crates/core/build.rs`).
+
+Repository settings:
+
+- **Required:** Settings → Actions → General → "Allow GitHub Actions to create and approve pull
+  requests".
+- **Optional, secret `VRFKIT_BOT_TOKEN`:** a fine-grained token (or GitHub App token) with
+  contents and pull-requests write on this repository. PRs opened with the default workflow
+  token don't start the `ci` workflow; with this token they do.
+- **Optional, variable `VRFKIT_AUTO_MERGE` = `true`:** merge the PR and release as soon as the
+  workflow's own clippy and tests pass, with no human review. Fastest fix for players, but
+  nothing then checks a real replay from the new patch before release.
 
 ## Windows code signing (recommended before a public launch)
 

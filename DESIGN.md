@@ -135,7 +135,9 @@ Storage stays outside every git repo, as the project's data rules require.
     an "unknown publisher" wall.
 - **Updates:** compare against the latest GitHub release and the server's minimum supported build.
   Every game patch needs a vrfkit bump and a new release, because vrfkit rejects builds it hasn't
-  verified.
+  verified. The `vrfkit-bump` workflow opens that PR when vrfkit supports a new build (a tag, or
+  a main commit before the tag exists), and merging a version bump releases
+  (docs/RELEASING.md).
 
 ## 3. Bundle format v1
 

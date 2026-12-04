@@ -1,0 +1,51 @@
+# Releases whenever main carries a workspace version that has no tag yet: bump `version` in
+# Cargo.toml, merge, done. Tags it vX.Y.Z and runs release.yml for that tag. (Pushing a tag by
+# hand still works too; this then finds the tag and does nothing.)
+name: auto-release
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  packages: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: auto-release-tag
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # On a push, the commit that changed Cargo.toml; when called after a merge, main's head.
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+      - id: tag
+        run: |
+          version=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version *= *"([^"]+)".*/\1/p' Cargo.toml)
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag already exists; nothing to release."
+            exit 0
+          fi
+          git tag "$tag"
+          # Atomic: if another run pushed this tag first, this push fails and that run releases.
+          git push -q origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tagged $tag at $(git rev-parse --short HEAD)"
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
