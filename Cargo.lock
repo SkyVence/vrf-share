@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-bundle"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "arrow",
  "bytes",
@@ -3661,7 +3661,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3675,7 +3675,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -3694,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hex",
  "hmac",
@@ -3709,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-report"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3719,7 +3719,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -3738,7 +3738,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-tray"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "mslnk",
@@ -3756,7 +3756,7 @@ dependencies = [
 
 [[package]]
 name = "vrf-share-winres"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "vrf-transform"

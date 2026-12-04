@@ -177,12 +177,12 @@ if (me == null) {
 
 // --- scoreboard ---
 const order = P.map((p, i) => i).sort((a, b) => P[a].team.localeCompare(P[b].team) || P[b].kills - P[a].kills);
-let h = '<tr><th>Player</th><th>K</th><th>D</th><th>Assist*</th><th>ADR</th><th>HS%</th><th>FK</th><th>FD</th><th>Abilities</th><th>Rank tier</th></tr>';
+let h = '<tr><th>Player</th><th>K</th><th>D</th><th>Assist*</th><th>ADR</th><th>HS%</th><th>FK</th><th>FD</th><th>Abilities</th><th>Rank</th></tr>';
 for (const i of order) {
   const p = P[i];
   h += `<tr class="${i === me ? 'me' : ''}" data-p="${i}" title="Click: this was me"><td><span class="dot" style="background:var(--${p.team === 'red' ? 'red' : 'blue'})"></span>${esc(p.agent)}</td>
   <td>${p.kills}</td><td>${p.deaths}</td><td>${p.assists_dmg}</td><td>${Math.round(p.damage / D.rounds.length)}</td>
-  <td>${p.kills ? Math.round(100 * p.hs / p.kills) : 0}</td><td>${p.first_kills}</td><td>${p.first_deaths}</td><td>${p.casts}</td><td>${p.rank ?? ''}</td></tr>`;
+  <td>${p.kills ? Math.round(100 * p.hs / p.kills) : 0}</td><td>${p.first_kills}</td><td>${p.first_deaths}</td><td>${p.casts}</td><td>${esc(p.rank ?? '')}</td></tr>`;
 }
 document.getElementById('board').innerHTML = h +
   '<tr><td colspan="10" class="muted" style="text-align:left;white-space:normal">*Assist: 50+ damage on an enemy a teammate killed that round. Click a row to view the match as that player.</td></tr>';

@@ -128,6 +128,19 @@ pub fn weapon_name(raw: &str) -> String {
     if s.is_empty() { "Unknown".into() } else { s.to_string() }
 }
 
+/// The rank for a competitive tier number (`CompetitiveTier` in the replay): 0 is unranked,
+/// 3–5 Iron 1–3, three divisions per rank up to Immortal 3 (26), then Radiant (27). Tiers 1–2
+/// aren't used by the game; they and anything above 27 come back as "Tier N".
+pub fn rank_name(tier: i32) -> String {
+    const RANKS: [&str; 8] = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ascendant", "Immortal"];
+    match tier {
+        0 => "Unranked".into(),
+        3..=26 => format!("{} {}", RANKS[(tier - 3) as usize / 3], (tier - 3) % 3 + 1),
+        27 => "Radiant".into(),
+        _ => format!("Tier {tier}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +153,15 @@ mod tests {
         assert_eq!(weapon_name("Ability_Thorne_E_Wall_Fortifying_C"), "Sage E_Wall_Fortifying");
         assert_eq!(agent_by_uuid("ADD6443A-41BD-E414-F6AD-E58D267F4E95"), Some("Jett"));
         assert_eq!(map_name("/Game/Maps/Juliett/Juliett"), Some("Sunset"));
+    }
+
+    #[test]
+    fn ranks() {
+        let cases = [(0, "Unranked"), (3, "Iron 1"), (5, "Iron 3"), (6, "Bronze 1"), (19, "Diamond 2"),
+            (20, "Diamond 3"), (21, "Ascendant 1"), (22, "Ascendant 2"), (24, "Immortal 1"),
+            (26, "Immortal 3"), (27, "Radiant"), (1, "Tier 1"), (28, "Tier 28")];
+        for (tier, name) in cases {
+            assert_eq!(rank_name(tier), name);
+        }
     }
 }

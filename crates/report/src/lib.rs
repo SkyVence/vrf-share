@@ -35,7 +35,8 @@ struct Payload<'a> {
 struct PlayerRow {
     agent: String,
     team: String,
-    rank: Option<i32>,
+    /// "Ascendant 2"; None when the replay has no rank (unrated, customs, …).
+    rank: Option<String>,
     kills: u32,
     deaths: u32,
     assists_dmg: u32,
@@ -98,7 +99,7 @@ pub fn render(m: &Match, me: Option<usize>) -> String {
         .map(|p| PlayerRow {
             agent: p.agent.clone(),
             team: p.team.clone(),
-            rank: p.rank_tier,
+            rank: p.rank_tier.map(names::rank_name),
             kills: 0,
             deaths: 0,
             assists_dmg: 0,
