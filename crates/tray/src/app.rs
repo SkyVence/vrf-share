@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use vrf_share_client::{PRIVACY, State, api, update};
 use vrf_share_core as core;
@@ -28,7 +28,6 @@ enum Ui {
 
 /// UI -> worker.
 enum Job {
-    ShareNow,
     OpenReport,
     CheckUpdate { manual: bool },
     Rescan,
@@ -66,8 +65,7 @@ pub fn run() -> Result<()> {
     let can_share = api::endpoint().is_some();
     let status = MenuItem::new("Starting…", false, None);
     let report = MenuItem::new("Open report for my latest match", true, None);
-    let share_now = MenuItem::new("Share new competitive matches now", can_share, None);
-    let auto_share = CheckMenuItem::new("Share new competitive matches automatically", can_share, st.auto_share, None);
+    let auto_share = CheckMenuItem::new("Share competitive matches", can_share, st.auto_share, None);
     let auto_update = CheckMenuItem::new("Install updates automatically", true, st.auto_update, None);
     let autostart = CheckMenuItem::new("Start with Windows", true, autostart_enabled(), None);
     let folder = MenuItem::new("Open replay folder", true, None);
@@ -76,23 +74,27 @@ pub fn run() -> Result<()> {
     let check = MenuItem::new("Check for updates", true, None);
     let uninstall = MenuItem::new("Uninstall vrf-share…", installed, None);
     let quit = MenuItem::new("Quit", true, None);
-    let menu = Menu::new();
-    menu.append_items(&[
-        &status,
-        &PredefinedMenuItem::separator(),
-        &report,
-        &share_now,
-        &auto_share,
+    // Top level: what players use. Everything else sits under Settings.
+    let settings = Submenu::new("Settings", true);
+    settings.append_items(&[
+        &autostart,
+        &auto_update,
+        &check,
         &PredefinedMenuItem::separator(),
         &folder,
         &privacy,
         &forget,
         &PredefinedMenuItem::separator(),
-        &auto_update,
-        &autostart,
-        &check,
-        &PredefinedMenuItem::separator(),
         &uninstall,
+    ])?;
+    let menu = Menu::new();
+    menu.append_items(&[
+        &status,
+        &PredefinedMenuItem::separator(),
+        &report,
+        &auto_share,
+        &PredefinedMenuItem::separator(),
+        &settings,
         &quit,
     ])?;
 
@@ -134,10 +136,6 @@ pub fn run() -> Result<()> {
                 let id = e.id;
                 if id == *report.id() {
                     let _ = jobs_tx.send(Job::OpenReport);
-                } else if id == *share_now.id() {
-                    if ensure_consent() {
-                        let _ = jobs_tx.send(Job::ShareNow);
-                    }
                 } else if id == *auto_share.id() {
                     let on = auto_share.is_checked() && ensure_consent();
                     auto_share.set_checked(on);
@@ -292,7 +290,6 @@ fn worker(jobs: Receiver<Job>, ui: EventLoopProxy<Ui>) {
             jobs.recv_timeout(SCAN_EVERY)
         };
         match job {
-            Ok(Job::ShareNow) => say(status(&note, share_pending(&say, true))),
             Ok(Job::OpenReport) => say(match open_latest_report() {
                 Ok(s) => s,
                 Err(e) => format!("Report failed: {e:#}"),
@@ -301,13 +298,13 @@ fn worker(jobs: Receiver<Job>, ui: EventLoopProxy<Ui>) {
                 if let Some(msg) = update_step(manual, &ui) {
                     note = Some(msg);
                 }
-                say(status(&note, share_pending(&say, false)));
+                say(status(&note, share_pending(&say)));
             }
             Ok(Job::Rescan) | Err(RecvTimeoutError::Timeout) => {
                 if let Some(msg) = update_step(false, &ui) {
                     note = Some(msg);
                 }
-                say(status(&note, share_pending(&say, false)));
+                say(status(&note, share_pending(&say)));
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -329,8 +326,8 @@ fn settled(p: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Share every settled, unshared replay if sharing is on (or `force`). Returns the status line.
-fn share_pending(say: &impl Fn(String), force: bool) -> String {
+/// Share every settled, unshared replay if sharing is on. Returns the status line.
+fn share_pending(say: &impl Fn(String)) -> String {
     let mut st = State::load();
     let files = match replays() {
         Ok(f) => f,
@@ -339,7 +336,7 @@ fn share_pending(say: &impl Fn(String), force: bool) -> String {
     if api::endpoint().is_none() {
         return format!("{} replays · sharing needs the official release", files.len());
     }
-    if (st.auto_share || force) && st.consent {
+    if st.auto_share && st.consent {
         let todo: Vec<&PathBuf> = files
             .iter()
             .filter(|p| settled(p))

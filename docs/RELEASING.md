@@ -4,7 +4,7 @@
    - `VRF_SHARE_ENDPOINT`: the server's public URL, e.g. `https://vrf-share.example.com`
    - `VRF_SHARE_CLIENT_KEY`: same value as the server's `VRF_SHARE_CLIENT_KEY`
 2. Bump `version` in the root `Cargo.toml` and merge it to `main`. The `auto-release` workflow
-   tags `vX.Y.Z` and runs the `release` workflow, which builds Windows, Linux and macOS clients
+   tags `vX.Y.Z` and runs the `release` workflow, which builds Windows and Linux clients
    with the endpoint compiled in, attests them
    (`gh attestation verify <zip> --repo <owner>/vrf-share`), builds the server, and publishes a
    GitHub release with SHA256SUMS. Pushing a `vX.Y.Z` tag by hand still works too.
